@@ -1,0 +1,47 @@
+# Single source of truth for every tunable value in the pipeline.
+# DVC tracks these keys per stage, so editing one reruns only the stages that use it.
+
+seed: 42
+
+# Balanced subset drawn from the official ASVspoof 2019 LA partitions.
+# Each split gets the same number of bonafide and spoof clips. Spoof clips are spread
+# evenly across attack types. The train count equals the number of bonafide clips in
+# the official training partition (2,580), so every bonafide clip is used.
+sampling:
+  train_per_class: 2580
+  dev_per_class: 2500
+  eval_per_class: 2500
+  gate_slice_per_class: 150  # fixed dev slice reserved for the CI evaluation gate
+
+audio:
+  sample_rate_hz: 16000
+  clip_seconds: 4.0  # every clip is repeat-padded or cropped to this length
+
+features:
+  n_mfcc: 40         # MFCC statistics feature size is 2 * n_mfcc (mean and std)
+  n_mels: 64
+  n_fft: 1024
+  hop_length: 512
+
+svm:
+  C: 1.0
+  kernel: rbf
+  gamma: scale
+
+random_forest:
+  n_estimators: 300
+  max_depth: null
+  min_samples_leaf: 1
+
+cnn:
+  epochs: 10
+  batch_size: 64
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  early_stopping_patience: 3
+  dropout: 0.3
+
+mlflow:
+  experiment_name: voxtrace-spoof-detection
+  registered_model_name: voxtrace-spoof-detector
+  champion_alias: champion
