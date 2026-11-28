@@ -1,0 +1,121 @@
+# Reproducible pipeline: ASVspoof 2019 LA protocols -> balanced subset -> validation ->
+# features -> three models -> champion registered in MLflow.
+# Run everything with `dvc repro` after setting VOXTRACE_ASVSPOOF_ROOT.
+stages:
+  build_manifest:
+    cmd: python -m voxtrace.data.manifest
+    deps:
+      - src/voxtrace/config.py
+      - src/voxtrace/constants.py
+      - src/voxtrace/data/manifest.py
+    outs:
+      - data/interim/manifest_full.parquet
+
+  sample_subset:
+    cmd: python -m voxtrace.data.sampling
+    deps:
+      - src/voxtrace/data/sampling.py
+      - data/interim/manifest_full.parquet
+    params:
+      - seed
+      - sampling
+    outs:
+      - data/raw/subset
+      - data/processed/manifest_subset.parquet
+
+  validate_data:
+    cmd: python -m voxtrace.data.validation
+    deps:
+      - src/voxtrace/data/validation.py
+      - data/raw/subset
+      - data/processed/manifest_subset.parquet
+    params:
+      - audio
+    metrics:
+      - reports/data_validation.json:
+          cache: false
+
+  extract_features:
+    cmd: python -m voxtrace.features.extraction
+    deps:
+      - src/voxtrace/features/audio.py
+      - src/voxtrace/features/extraction.py
+      - src/voxtrace/features/store.py
+      - data/raw/subset
+      - data/processed/manifest_subset.parquet
+      - reports/data_validation.json  # features are only built after validation passed
+    params:
+      - audio
+      - features
+    outs:
+      - data/features
+
+  train_svm:
+    cmd: python -m voxtrace.training.train_classical --model svm
+    deps: &classical_deps
+      - src/voxtrace/models/classical.py
+      - src/voxtrace/models/scoring.py
+      - src/voxtrace/training/common.py
+      - src/voxtrace/training/reports.py
+      - src/voxtrace/training/train_classical.py
+      - src/voxtrace/evaluation/metrics.py
+      - src/voxtrace/evaluation/mlflow_logging.py
+      - src/voxtrace/evaluation/plots.py
+      - src/voxtrace/tracking.py
+      - data/features
+      - data/processed/manifest_subset.parquet
+    params:
+      - seed
+      - svm
+      - mlflow
+    metrics:
+      - reports/training/svm.json:
+          cache: false
+
+  train_random_forest:
+    cmd: python -m voxtrace.training.train_classical --model random_forest
+    deps: *classical_deps
+    params:
+      - seed
+      - random_forest
+      - mlflow
+    metrics:
+      - reports/training/random_forest.json:
+          cache: false
+
+  train_cnn:
+    cmd: python -m voxtrace.training.train_cnn
+    deps:
+      - src/voxtrace/models/cnn.py
+      - src/voxtrace/models/scoring.py
+      - src/voxtrace/training/common.py
+      - src/voxtrace/training/reports.py
+      - src/voxtrace/training/train_cnn.py
+      - src/voxtrace/evaluation/metrics.py
+      - src/voxtrace/evaluation/mlflow_logging.py
+      - src/voxtrace/evaluation/plots.py
+      - src/voxtrace/tracking.py
+      - data/features
+      - data/processed/manifest_subset.parquet
+    params:
+      - seed
+      - cnn
+      - mlflow
+    metrics:
+      - reports/training/cnn.json:
+          cache: false
+
+  register_champion:
+    cmd: python -m voxtrace.registry
+    deps:
+      - src/voxtrace/registry.py
+      - src/voxtrace/models/scoring.py
+      - reports/training/svm.json
+      - reports/training/random_forest.json
+      - reports/training/cnn.json
+      - data/features
+    params:
+      - mlflow
+    metrics:
+      - reports/champion.json:
+          cache: false
