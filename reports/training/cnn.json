@@ -1,0 +1,16 @@
+{
+  "run_id": "0816bdb724ef426a80da843a578f27b3",
+  "model_family": "cnn",
+  "feature_set": "log_mel",
+  "decision_threshold": 0.6974185705184937,
+  "dev_metrics": {
+    "dev_eer": 0.02180000000000001,
+    "dev_roc_auc": 0.99687832,
+    "dev_accuracy": 0.9782,
+    "dev_precision_spoof": 0.978391356542617,
+    "dev_recall_spoof": 0.978,
+    "dev_recall_bonafide": 0.9784,
+    "dev_f1_spoof": 0.9781956391278256,
+    "dev_decision_threshold": 0.6974185705184937
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "passed": true,
+  "errors": [],
+  "summary": {
+    "clips_per_split_and_label": {
+      "train": {
+        "bonafide": 2580,
+        "spoof": 2580
+      },
+      "dev": {
+        "bonafide": 2500,
+        "spoof": 2500
+      },
+      "eval": {
+        "bonafide": 2500,
+        "spoof": 2500
+      }
+    },
+    "speakers_per_split": {
+      "train": 20,
+      "dev": 20,
+      "eval": 67
+    },
+    "spoof_attacks_per_split": {
+      "train": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05",
+        "A06"
+      ],
+      "dev": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05",
+        "A06"
+      ],
+      "eval": [
+        "A07",
+        "A08",
+        "A09",
+        "A10",
+        "A11",
+        "A12",
+        "A13",
+        "A14",
+        "A15",
+        "A16",
+        "A17",
+        "A18",
+        "A19"
+      ]
+    },
+    "gate_slice_clips": 300
+  }
+}

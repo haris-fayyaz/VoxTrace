@@ -1,0 +1,16 @@
+{
+  "run_id": "d5cc7e1981394fb68527702a7fe940b7",
+  "model_family": "random_forest",
+  "feature_set": "mfcc_stats",
+  "decision_threshold": 0.5966666666666667,
+  "dev_metrics": {
+    "dev_eer": 0.137,
+    "dev_roc_auc": 0.934616,
+    "dev_accuracy": 0.863,
+    "dev_precision_spoof": 0.8631452581032413,
+    "dev_recall_spoof": 0.8628,
+    "dev_recall_bonafide": 0.8632,
+    "dev_f1_spoof": 0.8629725945189037,
+    "dev_decision_threshold": 0.5966666666666667
+  }
+}

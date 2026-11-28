@@ -1,0 +1,28 @@
+{
+  "model_family": "cnn",
+  "feature_set": "log_mel",
+  "run_id": "0816bdb724ef426a80da843a578f27b3",
+  "registered_model_name": "voxtrace-spoof-detector",
+  "registered_model_version": 1,
+  "selection_rule": "lowest dev_eer, ties broken by highest dev_recall_spoof",
+  "dev_metrics": {
+    "dev_eer": 0.02180000000000001,
+    "dev_roc_auc": 0.99687832,
+    "dev_accuracy": 0.9782,
+    "dev_precision_spoof": 0.978391356542617,
+    "dev_recall_spoof": 0.978,
+    "dev_recall_bonafide": 0.9784,
+    "dev_f1_spoof": 0.9781956391278256,
+    "dev_decision_threshold": 0.6974185705184937
+  },
+  "test_metrics": {
+    "test_eer": 0.10120000000000001,
+    "test_roc_auc": 0.95771776,
+    "test_accuracy": 0.8956,
+    "test_precision_spoof": 0.9930209371884346,
+    "test_recall_spoof": 0.7968,
+    "test_recall_bonafide": 0.9944,
+    "test_f1_spoof": 0.8841544607190412,
+    "test_decision_threshold": 0.6974185705184937
+  }
+}

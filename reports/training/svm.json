@@ -1,0 +1,16 @@
+{
+  "run_id": "29d4cd0fa25046e18b6969970fb08df9",
+  "model_family": "svm",
+  "feature_set": "mfcc_stats",
+  "decision_threshold": 0.29249010714806734,
+  "dev_metrics": {
+    "dev_eer": 0.10760000000000002,
+    "dev_roc_auc": 0.9596468800000001,
+    "dev_accuracy": 0.8924,
+    "dev_precision_spoof": 0.8924,
+    "dev_recall_spoof": 0.8924,
+    "dev_recall_bonafide": 0.8924,
+    "dev_f1_spoof": 0.8924,
+    "dev_decision_threshold": 0.29249010714806734
+  }
+}

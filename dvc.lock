@@ -1,0 +1,355 @@
+schema: '2.0'
+stages:
+  build_manifest:
+    cmd: python -m voxtrace.data.manifest
+    deps:
+    - path: src/voxtrace/config.py
+      hash: md5
+      md5: 5f75f12d644240369874475e15ed70b0
+      size: 4691
+    - path: src/voxtrace/constants.py
+      hash: md5
+      md5: 6d6251fcc2b2cbc178eed70351d3039d
+      size: 1362
+    - path: src/voxtrace/data/manifest.py
+      hash: md5
+      md5: 352bf8d4ea1f87c8af2160b3359dcb1b
+      size: 3301
+    outs:
+    - path: data/interim/manifest_full.parquet
+      hash: md5
+      md5: ef082a91e3da633dee06607030a70283
+      size: 2205640
+  sample_subset:
+    cmd: python -m voxtrace.data.sampling
+    deps:
+    - path: data/interim/manifest_full.parquet
+      hash: md5
+      md5: ef082a91e3da633dee06607030a70283
+      size: 2205640
+    - path: src/voxtrace/data/sampling.py
+      hash: md5
+      md5: 53cc118e68a810fb801969b2ef18146c
+      size: 5113
+    params:
+      params.yaml:
+        sampling:
+          train_per_class: 2580
+          dev_per_class: 2500
+          eval_per_class: 2500
+          gate_slice_per_class: 150
+        seed: 42
+    outs:
+    - path: data/processed/manifest_subset.parquet
+      hash: md5
+      md5: 019bd6b760834bcf168e3374933ea6c7
+      size: 299687
+    - path: data/raw/subset
+      hash: md5
+      md5: 18ff0d9dd04e8e906c661915908bf03e.dir
+      size: 930147800
+      nfiles: 15160
+  validate_data:
+    cmd: python -m voxtrace.data.validation
+    deps:
+    - path: data/processed/manifest_subset.parquet
+      hash: md5
+      md5: 019bd6b760834bcf168e3374933ea6c7
+      size: 299687
+    - path: data/raw/subset
+      hash: md5
+      md5: 18ff0d9dd04e8e906c661915908bf03e.dir
+      size: 930147800
+      nfiles: 15160
+    - path: src/voxtrace/data/validation.py
+      hash: md5
+      md5: 80a741f130400853e253e68b311eb324
+      size: 8340
+    params:
+      params.yaml:
+        audio:
+          sample_rate_hz: 16000
+          clip_seconds: 4.0
+    outs:
+    - path: reports/data_validation.json
+      hash: md5
+      md5: 483d2f4e8e93a54b8f267bcbbed192ac
+      size: 918
+  extract_features:
+    cmd: python -m voxtrace.features.extraction
+    deps:
+    - path: data/processed/manifest_subset.parquet
+      hash: md5
+      md5: 019bd6b760834bcf168e3374933ea6c7
+      size: 299687
+    - path: data/raw/subset
+      hash: md5
+      md5: 18ff0d9dd04e8e906c661915908bf03e.dir
+      size: 930147800
+      nfiles: 15160
+    - path: reports/data_validation.json
+      hash: md5
+      md5: 483d2f4e8e93a54b8f267bcbbed192ac
+      size: 918
+    - path: src/voxtrace/features/audio.py
+      hash: md5
+      md5: a146daa9ccf94be5c9ba05eacdf07af2
+      size: 2384
+    - path: src/voxtrace/features/extraction.py
+      hash: md5
+      md5: 4740d92b9a9531988b030c46aa0de999
+      size: 2610
+    - path: src/voxtrace/features/store.py
+      hash: md5
+      md5: 7d0fc8aeb4bf663b2a3000ae0ff6eb44
+      size: 1467
+    params:
+      params.yaml:
+        audio:
+          sample_rate_hz: 16000
+          clip_seconds: 4.0
+        features:
+          n_mfcc: 40
+          n_mels: 64
+          n_fft: 1024
+          hop_length: 512
+    outs:
+    - path: data/features
+      hash: md5
+      md5: 4114865f1d367aa6f9a544c58927fb21.dir
+      size: 249367992
+      nfiles: 9
+  train_svm:
+    cmd: python -m voxtrace.training.train_classical --model svm
+    deps:
+    - path: data/features
+      hash: md5
+      md5: 4114865f1d367aa6f9a544c58927fb21.dir
+      size: 249367992
+      nfiles: 9
+    - path: data/processed/manifest_subset.parquet
+      hash: md5
+      md5: 019bd6b760834bcf168e3374933ea6c7
+      size: 299687
+    - path: src/voxtrace/evaluation/metrics.py
+      hash: md5
+      md5: cdd9b3be700913d444a821bd5bcd99cc
+      size: 2435
+    - path: src/voxtrace/evaluation/mlflow_logging.py
+      hash: md5
+      md5: 9aa2a27cb1f9f1277b6b802adf993fb8
+      size: 1222
+    - path: src/voxtrace/evaluation/plots.py
+      hash: md5
+      md5: 2e5771c876ebecc4d0af50f594bb821f
+      size: 1674
+    - path: src/voxtrace/models/classical.py
+      hash: md5
+      md5: 7ae4a70d1e8fe07ec4babc0906e144f4
+      size: 1361
+    - path: src/voxtrace/models/scoring.py
+      hash: md5
+      md5: 4683f62cc15fa2137dcc87657fab085c
+      size: 1121
+    - path: src/voxtrace/tracking.py
+      hash: md5
+      md5: e5ff7de41e1f77d88782ff58a5a789b0
+      size: 1896
+    - path: src/voxtrace/training/common.py
+      hash: md5
+      md5: 84dbb65e6524612cffd7745ec8acdf67
+      size: 5328
+    - path: src/voxtrace/training/reports.py
+      hash: md5
+      md5: 11d52cacf813bad4ee15e26ac5b374e4
+      size: 1728
+    - path: src/voxtrace/training/train_classical.py
+      hash: md5
+      md5: b95c66dbcd394bf38c006817bb76f733
+      size: 3314
+    params:
+      params.yaml:
+        mlflow:
+          experiment_name: voxtrace-spoof-detection
+          registered_model_name: voxtrace-spoof-detector
+          champion_alias: champion
+        seed: 42
+        svm:
+          C: 1.0
+          kernel: rbf
+          gamma: scale
+    outs:
+    - path: reports/training/svm.json
+      hash: md5
+      md5: 0d6f39cb22a7187ed412e885ac55d560
+      size: 458
+  train_random_forest:
+    cmd: python -m voxtrace.training.train_classical --model random_forest
+    deps:
+    - path: data/features
+      hash: md5
+      md5: 4114865f1d367aa6f9a544c58927fb21.dir
+      size: 249367992
+      nfiles: 9
+    - path: data/processed/manifest_subset.parquet
+      hash: md5
+      md5: 019bd6b760834bcf168e3374933ea6c7
+      size: 299687
+    - path: src/voxtrace/evaluation/metrics.py
+      hash: md5
+      md5: cdd9b3be700913d444a821bd5bcd99cc
+      size: 2435
+    - path: src/voxtrace/evaluation/mlflow_logging.py
+      hash: md5
+      md5: 9aa2a27cb1f9f1277b6b802adf993fb8
+      size: 1222
+    - path: src/voxtrace/evaluation/plots.py
+      hash: md5
+      md5: 2e5771c876ebecc4d0af50f594bb821f
+      size: 1674
+    - path: src/voxtrace/models/classical.py
+      hash: md5
+      md5: 7ae4a70d1e8fe07ec4babc0906e144f4
+      size: 1361
+    - path: src/voxtrace/models/scoring.py
+      hash: md5
+      md5: 4683f62cc15fa2137dcc87657fab085c
+      size: 1121
+    - path: src/voxtrace/tracking.py
+      hash: md5
+      md5: e5ff7de41e1f77d88782ff58a5a789b0
+      size: 1896
+    - path: src/voxtrace/training/common.py
+      hash: md5
+      md5: 84dbb65e6524612cffd7745ec8acdf67
+      size: 5328
+    - path: src/voxtrace/training/reports.py
+      hash: md5
+      md5: 11d52cacf813bad4ee15e26ac5b374e4
+      size: 1728
+    - path: src/voxtrace/training/train_classical.py
+      hash: md5
+      md5: b95c66dbcd394bf38c006817bb76f733
+      size: 3314
+    params:
+      params.yaml:
+        mlflow:
+          experiment_name: voxtrace-spoof-detection
+          registered_model_name: voxtrace-spoof-detector
+          champion_alias: champion
+        random_forest:
+          n_estimators: 300
+          max_depth:
+          min_samples_leaf: 1
+        seed: 42
+    outs:
+    - path: reports/training/random_forest.json
+      hash: md5
+      md5: dec38fbd110f64884134f166efa066ec
+      size: 465
+  train_cnn:
+    cmd: python -m voxtrace.training.train_cnn
+    deps:
+    - path: data/features
+      hash: md5
+      md5: 4114865f1d367aa6f9a544c58927fb21.dir
+      size: 249367992
+      nfiles: 9
+    - path: data/processed/manifest_subset.parquet
+      hash: md5
+      md5: 019bd6b760834bcf168e3374933ea6c7
+      size: 299687
+    - path: src/voxtrace/evaluation/metrics.py
+      hash: md5
+      md5: cdd9b3be700913d444a821bd5bcd99cc
+      size: 2435
+    - path: src/voxtrace/evaluation/mlflow_logging.py
+      hash: md5
+      md5: 9aa2a27cb1f9f1277b6b802adf993fb8
+      size: 1222
+    - path: src/voxtrace/evaluation/plots.py
+      hash: md5
+      md5: 2e5771c876ebecc4d0af50f594bb821f
+      size: 1674
+    - path: src/voxtrace/models/cnn.py
+      hash: md5
+      md5: 58fea3b77bbb55dda19981a6bf4b0304
+      size: 2510
+    - path: src/voxtrace/models/scoring.py
+      hash: md5
+      md5: 4683f62cc15fa2137dcc87657fab085c
+      size: 1121
+    - path: src/voxtrace/tracking.py
+      hash: md5
+      md5: e5ff7de41e1f77d88782ff58a5a789b0
+      size: 1896
+    - path: src/voxtrace/training/common.py
+      hash: md5
+      md5: 84dbb65e6524612cffd7745ec8acdf67
+      size: 5328
+    - path: src/voxtrace/training/reports.py
+      hash: md5
+      md5: 11d52cacf813bad4ee15e26ac5b374e4
+      size: 1728
+    - path: src/voxtrace/training/train_cnn.py
+      hash: md5
+      md5: 92ade8770d0f0a7a4a7b73426f31c36b
+      size: 6469
+    params:
+      params.yaml:
+        cnn:
+          epochs: 10
+          batch_size: 64
+          learning_rate: 0.001
+          weight_decay: 0.0001
+          early_stopping_patience: 3
+          dropout: 0.3
+        mlflow:
+          experiment_name: voxtrace-spoof-detection
+          registered_model_name: voxtrace-spoof-detector
+          champion_alias: champion
+        seed: 42
+    outs:
+    - path: reports/training/cnn.json
+      hash: md5
+      md5: 2208325b22d532e7e9119d9afb6a3b28
+      size: 467
+  register_champion:
+    cmd: python -m voxtrace.registry
+    deps:
+    - path: data/features
+      hash: md5
+      md5: 4114865f1d367aa6f9a544c58927fb21.dir
+      size: 249367992
+      nfiles: 9
+    - path: reports/training/cnn.json
+      hash: md5
+      md5: 2208325b22d532e7e9119d9afb6a3b28
+      size: 467
+    - path: reports/training/random_forest.json
+      hash: md5
+      md5: dec38fbd110f64884134f166efa066ec
+      size: 465
+    - path: reports/training/svm.json
+      hash: md5
+      md5: 0d6f39cb22a7187ed412e885ac55d560
+      size: 458
+    - path: src/voxtrace/models/scoring.py
+      hash: md5
+      md5: 4683f62cc15fa2137dcc87657fab085c
+      size: 1121
+    - path: src/voxtrace/registry.py
+      hash: md5
+      md5: efacf054f454b86e1664999cb63150dc
+      size: 4212
+    params:
+      params.yaml:
+        mlflow:
+          experiment_name: voxtrace-spoof-detection
+          registered_model_name: voxtrace-spoof-detector
+          champion_alias: champion
+    outs:
+    - path: reports/champion.json
+      hash: md5
+      md5: ae235bc4e7cd06b219c266eddce0ab61
+      size: 920
