@@ -10,3 +10,4 @@ mlartifacts/
 mlflow.db
 *.egg-info/
 mock_asvspoof/
+data/

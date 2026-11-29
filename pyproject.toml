@@ -26,6 +26,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+serve = [
+    "fastapi>=0.110",
+    "gradio>=5",
+    "python-multipart>=0.0.9",
+    "uvicorn>=0.29",
+]
 dev = [
     "mypy>=1.10",
     "pandas-stubs",
