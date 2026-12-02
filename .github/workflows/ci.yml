@@ -1,0 +1,159 @@
+# Continuous integration for VoxTrace.
+#
+# What this file does:
+#   Every time code is pushed to main, or a pull request is opened or updated, GitHub starts
+#   two independent jobs on fresh Linux machines:
+#     1. backend:  checks the Python code (style, types, tests on SQLite and on PostgreSQL).
+#     2. frontend: checks the React app (type check and production build).
+#   A third job, "ci-passed", turns the two results into ONE status. Use that single check
+#   as the required check in branch protection, so a merge is blocked unless everything is green.
+#
+# What this file does not do (yet):
+#   It does not build the Docker image or deploy. Those come with the CD workflow. The
+#   evaluation gate (scoring the model on the held-out slice) is added to this file later.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # lets you start a run by hand from the Actions tab
+
+# If a newer commit is pushed to the same branch, stop the older run. It would be out of date.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The jobs only read the repository, so they get read-only access. This limits the damage
+# if a dependency or an action were ever compromised.
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11" # the version the project is developed and tested on
+  # The PostgreSQL service below is only used for tests. The password is not a secret.
+  TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/voxtrace_test
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Backend: everything under src/, tests/ and scripts/
+  # ---------------------------------------------------------------------------
+  backend:
+    name: Backend (lint, types, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25 # a hung install should fail the run, not wait for hours
+
+    # A real PostgreSQL server that lives only for the duration of this job. The same tests
+    # run against it, which proves the history and request log work on the database we deploy.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: voxtrace_test
+        ports:
+          - 5432:5432
+        # Do not start the steps until the database accepts connections.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip # reuse downloaded packages between runs
+          cache-dependency-path: pyproject.toml # refresh the cache when dependencies change
+
+      # The default torch package for Linux ships with GPU libraries and is several gigabytes.
+      # The tests never use a GPU, so install the small CPU-only build first. The next step
+      # then sees that torch is already present and does not download the large one.
+      - name: Install CPU-only PyTorch
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      # "dev" adds the test and lint tools. "serve" adds the web service libraries.
+      - name: Install the project
+        run: pip install -e ".[dev,serve]"
+
+      # Style and common mistakes. Notebooks are skipped on purpose, only code is checked.
+      - name: Lint (ruff)
+        run: ruff check src tests scripts
+
+      # The formatter must have nothing to change. Run "ruff format ." locally to fix this.
+      - name: Check formatting (ruff)
+        run: ruff format --check src tests scripts
+
+      # Strict type checking of the package, as configured in pyproject.toml.
+      - name: Type check (mypy)
+        run: mypy
+
+      # The default run uses an in-memory SQLite database. No model, DagsHub login or
+      # ffmpeg is needed, because the tests use a fake predictor.
+      - name: Tests on SQLite
+        run: pytest -q
+
+      # The same tests again, now against the PostgreSQL service defined above.
+      - name: Tests on PostgreSQL
+        run: pytest -q
+        env:
+          VOXTRACE_TEST_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+
+  # ---------------------------------------------------------------------------
+  # Frontend: the React app in frontend/
+  # ---------------------------------------------------------------------------
+  frontend:
+    name: Frontend (types, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: frontend # every "run" step below starts in this folder
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc # one place decides the Node version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # "npm ci" installs exactly what package-lock.json lists and fails if the lock file
+      # and package.json disagree. That makes the build repeatable, unlike "npm install".
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check (TypeScript)
+        run: npm run typecheck
+
+      # The same build the Docker image will run. If this passes, the app compiles.
+      - name: Build
+        run: npm run build
+
+  # ---------------------------------------------------------------------------
+  # One summary status for branch protection
+  # ---------------------------------------------------------------------------
+  ci-passed:
+    name: CI passed
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    # Run even when a job failed, otherwise this check would show "skipped" instead of "failed".
+    if: always()
+    steps:
+      - name: Fail unless both jobs succeeded
+        run: |
+          echo "backend:  ${{ needs.backend.result }}"
+          echo "frontend: ${{ needs.frontend.result }}"
+          test "${{ needs.backend.result }}" = "success"
+          test "${{ needs.frontend.result }}" = "success"
