@@ -182,7 +182,7 @@ def create_app(
                     413, f"File is larger than {settings.max_upload_megabytes:g} MB."
                 )
             suffix = Path(file.filename or "").suffix or ".wav"
-            with tempfile.TemporaryDirectory() as folder:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
                 upload_path = Path(folder) / f"upload{suffix}"
                 upload_path.write_bytes(content)
                 try:
