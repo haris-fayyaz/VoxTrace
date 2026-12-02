@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 
 from voxtrace.config import Params
+from voxtrace.constants import ModelFamily
 from voxtrace.inference import (
     BONAFIDE_VERDICT,
     SPOOF_VERDICT,
@@ -20,6 +21,7 @@ from voxtrace.inference import (
     load_champion,
 )
 from voxtrace.models.scoring import score_spoof
+from voxtrace.serving.confidence import margin_confidence
 from voxtrace.serving.settings import ServingSettings
 from voxtrace.serving.windowing import split_into_windows
 
@@ -39,6 +41,7 @@ class AnalysisResult:
     """Verdict for a whole recording plus the evidence behind it."""
 
     verdict: str
+    confidence: float  # margin from the threshold, 0.5 to 1.0, not a probability
     mean_spoof_score: float
     decision_threshold: float
     spoof_window_ratio: float  # share of windows that on their own would be flagged
@@ -51,17 +54,26 @@ class AnalysisResult:
 class ChampionPredictor:
     """Holds the loaded champion model and analyses recordings with it."""
 
-    def __init__(self, champion: ChampionModel, params: Params, settings: ServingSettings) -> None:
+    def __init__(
+        self,
+        champion: ChampionModel,
+        params: Params,
+        settings: ServingSettings,
+        loaded_from_alias: bool = True,
+    ) -> None:
         self.champion = champion
         self.params = params
         self.settings = settings
+        self.loaded_from_alias = loaded_from_alias  # False when a specific run was served
 
     @classmethod
     def load(
         cls, params: Params, settings: ServingSettings, run_id: str | None = None
     ) -> "ChampionPredictor":
         """Load the champion from the MLflow registry (or the model of ``run_id``)."""
-        return cls(load_champion(params, run_id), params, settings)
+        return cls(
+            load_champion(params, run_id), params, settings, loaded_from_alias=run_id is None
+        )
 
     def model_info(self) -> dict[str, Any]:
         """Describe the loaded model, for the health endpoint and the UI."""
@@ -72,6 +84,17 @@ class ChampionPredictor:
             "run_id": self.champion.run_id,
             "decision_threshold": self.champion.decision_threshold,
         }
+
+    def _score_bounds(self) -> tuple[float, float]:
+        """Lowest and highest score the model can give, used to scale the confidence.
+
+        Probability models score within 0 to 1. The SVM returns an unbounded margin, so one
+        unit on each side of the threshold counts as fully confident.
+        """
+        if self.champion.model_family is ModelFamily.SVM:
+            threshold = self.champion.decision_threshold
+            return threshold - 1.0, threshold + 1.0
+        return 0.0, 1.0
 
     def analyze(self, waveform: np.ndarray) -> AnalysisResult:
         """Score every window of a 16 kHz mono waveform and combine the scores."""
@@ -104,6 +127,7 @@ class ChampionPredictor:
         mean_score = float(np.mean(scores))
         return AnalysisResult(
             verdict=SPOOF_VERDICT if mean_score >= threshold else BONAFIDE_VERDICT,
+            confidence=margin_confidence(mean_score, threshold, *self._score_bounds()),
             mean_spoof_score=mean_score,
             decision_threshold=threshold,
             spoof_window_ratio=float(np.mean(scores >= threshold)),
