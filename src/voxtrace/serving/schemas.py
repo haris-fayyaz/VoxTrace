@@ -5,16 +5,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from voxtrace.inference import BONAFIDE_VERDICT
+from voxtrace.serving.history import HistoryEntry
+from voxtrace.serving.labels import Prediction, to_api_label
 from voxtrace.serving.predictor import AnalysisResult
 from voxtrace.serving.stats import StatsSnapshot
-
-Prediction = Literal["bona_fide", "spoof"]
-
-
-def to_api_label(verdict: str) -> Prediction:
-    """Map the internal verdict ('bonafide' / 'spoof') to the label the web interface uses."""
-    return "bona_fide" if verdict == BONAFIDE_VERDICT else "spoof"
 
 
 class WindowResponse(BaseModel):
@@ -44,6 +38,9 @@ class PredictionResponse(BaseModel):
     inference_time_ms: float = Field(description="Server time to decode and analyse the file")
     model_name: str
     model_version: str
+    history_id: str | None = Field(
+        default=None, description="Id of the saved history entry, or null when nothing was saved"
+    )
     windows: list[WindowResponse]
 
     @classmethod
@@ -54,6 +51,7 @@ class PredictionResponse(BaseModel):
         inference_time_ms: float,
         model_name: str,
         model_version: str,
+        history_id: str | None = None,
     ) -> "PredictionResponse":
         """Convert an analysis result to the API shape."""
         return cls(
@@ -68,6 +66,7 @@ class PredictionResponse(BaseModel):
             inference_time_ms=inference_time_ms,
             model_name=model_name,
             model_version=model_version,
+            history_id=history_id,
             windows=[
                 WindowResponse(
                     start_seconds=w.start_seconds,
@@ -90,6 +89,7 @@ class HealthResponse(BaseModel):
     run_id: str
     decision_threshold: float
     ffmpeg_available: bool = Field(description="Whether M4A and WebM uploads can be decoded")
+    database_ok: bool = Field(description="Whether the history and monitoring database answers")
 
 
 class ModelInfoResponse(BaseModel):
@@ -216,3 +216,58 @@ class DriftResponse(BaseModel):
             model_version=model_version,
             history=[],
         )
+
+
+class HistoryItem(BaseModel):
+    """A recording the visitor saved, with its result and a temporary playback link."""
+
+    id: str
+    created_at: datetime
+    expires_at: datetime
+    filename: str
+    prediction: Prediction
+    confidence: float
+    mean_spoof_score: float
+    decision_threshold: float
+    spoof_window_ratio: float
+    duration_seconds: float
+    analysed_seconds: float
+    truncated: bool
+    model_version: str
+    audio_url: str = Field(description="Temporary link, usable as the src of an audio element")
+    windows: list[WindowResponse]
+
+    @classmethod
+    def from_entry(cls, entry: HistoryEntry, audio_url: str) -> "HistoryItem":
+        """Convert a stored entry to the API shape."""
+        return cls(
+            id=entry.id,
+            created_at=entry.created_at,
+            expires_at=entry.expires_at,
+            filename=entry.filename,
+            prediction=entry.prediction,
+            confidence=entry.confidence,
+            mean_spoof_score=entry.mean_spoof_score,
+            decision_threshold=entry.decision_threshold,
+            spoof_window_ratio=entry.spoof_window_ratio,
+            duration_seconds=entry.duration_seconds,
+            analysed_seconds=entry.analysed_seconds,
+            truncated=entry.truncated,
+            model_version=entry.model_version,
+            audio_url=audio_url,
+            windows=[WindowResponse(**window) for window in entry.windows],
+        )
+
+
+class HistoryListResponse(BaseModel):
+    """One page of a visitor's history, newest first."""
+
+    total: int
+    retention_days: int
+    items: list[HistoryItem]
+
+
+class DeleteAllResponse(BaseModel):
+    """Number of history entries removed."""
+
+    deleted: int
