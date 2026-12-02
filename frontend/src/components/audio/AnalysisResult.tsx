@@ -1,23 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, ChevronDown, RotateCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Info, RotateCw, ShieldAlert } from 'lucide-react';
 import { dur, ease, gsap, MOTION, prefersReducedMotion } from '../../animations/animationConfig';
 import type { AnalysisStatus, SelectedAudio } from '../../types/audio';
 import type { AnalysisResult as Result } from '../../types/prediction';
-import { fmtBytes, fmtTime } from '../../utils/format';
+import { fmtTime } from '../../utils/format';
+import { MAX_ANALYSIS_SECONDS } from '../../config/theme';
+import ConfidenceInfo from '../ui/ConfidenceInfo';
+import SegmentTimeline from './SegmentTimeline';
 
 // Ring: 252-degree sweep, open at the bottom (r = 60 in a 140 viewBox).
 const C = 2 * Math.PI * 60;
 const TRACK = C * 0.7;
 
-interface Props { status: AnalysisStatus; result: Result | null; error: string | null; audio: SelectedAudio | null; onRetry: () => void }
+interface Props {
+  status: AnalysisStatus;
+  result: Result | null;
+  error: string | null;
+  audio: SelectedAudio | null;
+  onRetry: () => void;
+  /** Seek the player (seconds). Used by the segment timeline. */
+  onSeek: (seconds: number) => void;
+  currentTime: number;
+}
 
-export default function AnalysisResult({ status, result, error, audio, onRetry }: Props) {
+export default function AnalysisResult({ status, result, error, audio, onRetry, onSeek, currentTime }: Props) {
   const done = status === 'COMPLETED' && result ? result : null;
   const cls = done ? (done.prediction === 'bona_fide' ? 'ok' : 'bad') : status === 'ANALYZING' ? 'busy' : 'idle';
   return (
     <div className={`res ${cls}`} aria-live="polite">
       {status === 'ANALYZING' && <Busy />}
-      {done && <Done key={`${done.prediction}-${done.confidence}-${done.inference_time_ms ?? ''}`} result={done} audio={audio} />}
+      {done && <Done key={`${done.prediction}-${done.confidence}-${done.inference_time_ms}`} result={done} audio={audio} onSeek={onSeek} currentTime={currentTime} />}
       {status === 'ERROR' && <Failed message={error} canRetry={!!audio?.duration} onRetry={onRetry} />}
       {!done && status !== 'ANALYZING' && status !== 'ERROR' && <Empty status={status} />}
     </div>
@@ -63,18 +75,24 @@ function Failed({ message, canRetry, onRetry }: { message: string | null; canRet
   );
 }
 
-function Done({ result, audio }: { result: Result; audio: SelectedAudio | null }) {
+type Panel = 'details' | 'segments' | null;
+
+function Done({ result, audio, onSeek, currentTime }: { result: Result; audio: SelectedAudio | null; onSeek: (s: number) => void; currentTime: number }) {
   const good = result.prediction === 'bona_fide';
-  const conf = result.confidence > 1 ? result.confidence / 100 : result.confidence;
+  const conf = Math.max(0, Math.min(1, result.confidence));
+  const windows = result.windows ?? [];
+  const flagged = windows.filter((w) => w.prediction === 'spoof').length;
   const root = useRef<HTMLDivElement>(null);
   const num = useRef<HTMLElement>(null);
   const ring = useRef<SVGCircleElement>(null);
-  const list = useRef<HTMLDListElement>(null);
+  const detList = useRef<HTMLDListElement>(null);
+  const segList = useRef<HTMLDivElement>(null);
   const first = useRef(true);
-  const [open, setOpen] = useState(false);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [segSeen, setSegSeen] = useState(false);
 
   useEffect(() => {
-    const pct = Math.max(0, Math.min(1, conf)) * 100;
+    const pct = conf * 100;
     const set = (v: number) => {
       if (num.current) num.current.textContent = `${v.toFixed(1)}%`;
       if (ring.current) ring.current.setAttribute('stroke-dasharray', `${(TRACK * v) / 100} ${C}`);
@@ -91,31 +109,44 @@ function Done({ result, audio }: { result: Result; audio: SelectedAudio | null }
     return () => ctx.revert();
   }, [conf]);
 
+  // One panel open at a time; both use the same open/close animation.
   useEffect(() => {
-    const el = list.current;
-    if (!el) return;
     if (first.current) { first.current = false; return; }
-    gsap.to(el, { height: open ? 'auto' : 0, opacity: open ? 1 : 0, duration: dur(MOTION.base), ease: ease.out });
-  }, [open]);
+    ([[detList.current, panel === 'details'], [segList.current, panel === 'segments']] as [HTMLElement | null, boolean][]).forEach(([el, open]) => {
+      if (el) gsap.to(el, { height: open ? 'auto' : 0, opacity: open ? 1 : 0, duration: dur(MOTION.base), ease: ease.out });
+    });
+  }, [panel]);
+
+  const toggle = (p: Exclude<Panel, null>) => {
+    if (p === 'segments') setSegSeen(true);
+    setPanel((cur) => (cur === p ? null : p));
+  };
 
   const rows: [string, string][] = [
-    ['Model', result.model_name ?? 'Not provided'],
-    ['Model version', result.model_version ?? 'Not provided'],
-    ['Inference time', result.inference_time_ms !== undefined ? `${result.inference_time_ms} ms` : 'Not provided'],
+    ['Classification', good ? 'Bona fide' : 'Spoof'],
+    ['Windows flagged', `${flagged} of ${windows.length}`],
+    ['Analysed duration', `${result.analysed_seconds.toFixed(1)} s`],
+    ['Mean spoof score', `${result.mean_spoof_score.toFixed(3)} (threshold ${result.decision_threshold.toFixed(3)})`],
+    ['Model', result.model_name],
+    ['Model version', result.model_version],
+    ['Inference time', `${result.inference_time_ms} ms`],
     ['File', audio?.file.name ?? '—'],
-    ['Duration', audio?.duration ? fmtTime(audio.duration) : '—'],
-    ['Size', audio ? fmtBytes(audio.file.size) : '—'],
   ];
   const peaks = audio?.peaks ?? [];
 
   return (
     <div ref={root}>
-      {result.isDemo && <span className="demo-tag">Demo result</span>}
+      {(result.truncated || result.isDemo) && (
+        <div className="res-flags">
+          {result.truncated && <span className="res-note"><Info className="i" /> Only the first {MAX_ANALYSIS_SECONDS} seconds were analysed.</span>}
+          {result.isDemo && <span className="demo-tag">Demo result</span>}
+        </div>
+      )}
       <div className="res-top">
         <span className="badge">{good ? <Check className="i" /> : <ShieldAlert className="i" />}</span>
         <div>
-          <h3>{good ? 'Bona Fide Voice' : 'Spoof Detected'}</h3>
-          <p>{good ? 'This audio appears to be genuine.' : 'This audio shows signs of AI generation or manipulation.'}</p>
+          <h3>{good ? 'Real Human Voice' : 'AI-Generated Voice Detected'}</h3>
+          <p>{good ? 'This audio appears to be genuine.' : 'Signs of AI generation or manipulation.'}</p>
         </div>
       </div>
 
@@ -129,20 +160,35 @@ function Done({ result, audio }: { result: Result; audio: SelectedAudio | null }
             <circle cx="70" cy="70" r="60" stroke={good ? 'rgba(10,180,150,.18)' : 'rgba(230,92,117,.2)'} strokeDasharray={`${TRACK} ${C}`} />
             <circle ref={ring} cx="70" cy="70" r="60" stroke={good ? 'url(#rgOk)' : 'url(#rgBad)'} strokeDasharray={`0 ${C}`} style={{ filter: `drop-shadow(0 0 6px ${good ? 'rgba(20,210,170,.6)' : 'rgba(230,92,117,.55)'})` }} />
           </svg>
-          <div className="v"><b ref={num}>0.0%</b><span>Confidence</span></div>
-        </div>
-        {peaks.length > 0 && (
-          <div className="res-wave" aria-hidden>
-            {peaks.map((p, i) => <i key={i} style={{ '--h': `${Math.max(4, p * 78)}px`, '--t': `${0.9 + (i % 5) * 0.12}s`, '--d': `${-i * 0.05}s` } as React.CSSProperties} />)}
+          <div className="v">
+            <b ref={num}>0.0%</b>
+            <span>
+              Confidence
+              <ConfidenceInfo id="conf-tip" />
+            </span>
           </div>
-        )}
+        </div>
+        <div className="res-side">
+          <span className="res-tag">{good ? 'Bona fide' : 'Spoof'}</span>
+          {peaks.length > 0 && (
+            <div className="res-wave" aria-hidden>
+              {peaks.map((p, i) => <i key={i} style={{ '--h': `${Math.max(4, p * 64)}px`, '--t': `${0.9 + (i % 5) * 0.12}s`, '--d': `${-i * 0.05}s` } as React.CSSProperties} />)}
+            </div>
+          )}
+        </div>
       </div>
 
-      <div className={`det${open ? ' open' : ''}`}>
-        <dl className="det-list" ref={list} aria-hidden={!open}>
+      <div className="det">
+        <dl className="det-list" id="det-panel" ref={detList} aria-hidden={panel !== 'details'}>
           {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
         </dl>
-        <button onClick={() => setOpen((o) => !o)} aria-expanded={open}>Analysis Details <ChevronDown className="i" /></button>
+        <div className="det-list seg-list" id="seg-panel" ref={segList} aria-hidden={panel !== 'segments'}>
+          {segSeen && (
+            <SegmentTimeline windows={windows} threshold={result.decision_threshold} analysedSeconds={result.analysed_seconds} currentTime={currentTime} onSeek={onSeek} />
+          )}
+        </div>
+        <button onClick={() => toggle('details')} aria-expanded={panel === 'details'} aria-controls="det-panel">Analysis Details <ChevronDown className={`i${panel === 'details' ? ' up' : ''}`} /></button>
+        <button onClick={() => toggle('segments')} aria-expanded={panel === 'segments'} aria-controls="seg-panel">Segment Timeline <ChevronDown className={`i${panel === 'segments' ? ' up' : ''}`} /></button>
       </div>
     </div>
   );

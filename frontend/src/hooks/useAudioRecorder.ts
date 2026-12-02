@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { MAX_ANALYSIS_SECONDS } from '../config/theme';
 import { blobToWav } from '../utils/wav';
 
 export function useAudioRecorder(onComplete: (file: File) => void) {
@@ -11,6 +12,8 @@ export function useAudioRecorder(onComplete: (file: File) => void) {
   const stream = useRef<MediaStream | null>(null);
   const ctx = useRef<AudioContext | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const elapsed = useRef(0);
+  const stopRef = useRef<() => void>(() => {});
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
@@ -29,7 +32,10 @@ export function useAudioRecorder(onComplete: (file: File) => void) {
       return;
     }
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const s = await navigator.mediaDevices.getUserMedia({
+        // Browser voice processing can smooth away the artifacts a spoof detector relies on, so keep it off.
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
       stream.current = s;
       const ac = new AudioContext();
       ctx.current = ac;
@@ -54,9 +60,17 @@ export function useAudioRecorder(onComplete: (file: File) => void) {
       };
       mr.start();
       recorder.current = mr;
+      elapsed.current = 0;
       setSeconds(0);
       setIsRecording(true);
-      timer.current = window.setInterval(() => setSeconds((x) => x + 1), 1000);
+      timer.current = window.setInterval(() => {
+        elapsed.current += 1;
+        setSeconds(elapsed.current);
+        if (elapsed.current >= MAX_ANALYSIS_SECONDS) {
+          stopRef.current();
+          toast.info(`Recording stopped at ${MAX_ANALYSIS_SECONDS} seconds, the longest clip VoxTrace analyses.`);
+        }
+      }, 1000);
     } catch (e) {
       cleanup();
       const denied = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
@@ -69,6 +83,8 @@ export function useAudioRecorder(onComplete: (file: File) => void) {
     window.clearInterval(timer.current);
     setIsRecording(false);
   }, []);
+
+  stopRef.current = stop;
 
   useEffect(() => () => {
     if (recorder.current && recorder.current.state === 'recording') {

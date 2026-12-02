@@ -1,82 +1,77 @@
 # VoxTrace Frontend
 
-Pixel-matched to the supplied VoxTrace mockup (1672 x 941). React + Vite + TypeScript, GSAP + ScrollTrigger,
-WaveSurfer.js, Recharts, React Router, Axios, React Dropzone, Sonner, Lucide, Radix Tabs. Plain CSS (no Tailwind).
+React + Vite + TypeScript, GSAP + ScrollTrigger, WaveSurfer.js, Recharts, React Router, Axios, React Dropzone, Sonner, Lucide, Radix Tabs. Plain CSS (no Tailwind).
 
-## 1. Install (one time)
+## Run locally
 
-1. Install **Node.js 20 LTS** (Node 18 also works): https://nodejs.org
-2. In a terminal inside this folder:
+Requires Node.js 20 or newer (see `.nvmrc` and `engines` in `package.json`).
 
 ```bash
 npm install
+npm run dev        # http://localhost:5173
 ```
 
-## 2. Run
+`.env` is set to `VITE_USE_MOCK=true`, so it runs without a backend. In mock mode every number is demo data, labelled **Demo** in the UI,
+and a generated 12-second synthetic sample is loaded (turn off with `AUTO_LOAD_SAMPLE` in `src/config/theme.ts`).
+
+## Use the real backend
+
+The frontend and the API share one origin. All JSON endpoints are under `/api`, so no CORS setup is needed.
+
+1. Set `VITE_USE_MOCK=false` in `.env` and leave `VITE_API_BASE_URL` empty.
+2. Start FastAPI on `http://localhost:8000`. In dev, Vite proxies `/api` to it (see `vite.config.ts`).
+3. Restart `npm run dev` after changing `.env`.
+
+Production: `npm run build` uses `.env.production` (`VITE_USE_MOCK=false`, empty base URL). Serve `dist/` from the same origin as the API.
 
 ```bash
-npm run dev
-```
-
-Open http://localhost:5173 in Chrome, Edge or Firefox.
-
-`.env` is set to `VITE_USE_MOCK=true`, so everything works without a backend:
-a generated 12-second **synthetic** sample is loaded into the workspace, and results are labelled **Demo result**.
-They are not real predictions. To start with an empty workspace set `AUTO_LOAD_SAMPLE = false` in `src/config/theme.ts`.
-
-## 3. Connect the real FastAPI backend
-
-Edit `.env`:
-
-```
-VITE_USE_MOCK=false
-VITE_API_BASE_URL=http://localhost:8000
-VITE_PREDICT_PATH=/predict
-```
-
-Restart `npm run dev` after changing `.env`.
-
-- The app sends `POST {base}{VITE_PREDICT_PATH}` as multipart form data, field name **file**.
-- It expects JSON like `{"prediction":"bona_fide" | "spoof","confidence":0.987}`. Optional: `model_name`, `model_version`, `inference_time_ms`.
-- These routes and fields are assumptions. Adjust `src/services/audioService.ts`, `src/types/prediction.ts` and `.env` to match your API.
-- Enable CORS in FastAPI:
-
-```python
-from fastapi.middleware.cors import CORSMiddleware
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
-```
-
-Analytics, Model Insights and Monitoring pages use `VITE_METRICS_PATH`, `VITE_MODEL_PATH`, `VITE_DRIFT_PATH`. Response shapes: `src/types/monitoring.ts`.
-
-## 4. Build for production
-
-```bash
-npm run build      # outputs to dist/
+npm run build      # outputs dist/
 npm run preview
-npm run typecheck  # optional strict TypeScript check
+npm run typecheck
 ```
 
-## 5. Customising the look
+## API contract used
 
-- **Fonts:** Bricolage Grotesque (headings and numbers), Instrument Sans (interface), IBM Plex Mono (times and data).
-  They load from Google Fonts in `index.html`, so the first load needs internet. To self-host, install the matching
-  `@fontsource-variable/*` packages and import them in `src/main.tsx`.
-- **All styling:** `src/styles/voxtrace.css`. Light theme values are measured from the mockup; the dark theme is a designed
-  palette (ink background, indigo glass surfaces, 1px hairlines) in the "Dark theme" section at the end of the file.
-- **Hero artwork:** `public/hero-art.webp` (light) and `public/hero-art-dark.webp` (dark). Replace either with an image
-  about 827 x 432 px. The waveforms, shield and chip are live elements on top.
-- **Scaling:** on screens 1180px and wider the composition scales proportionally from the 1672px design.
-  Below that it uses tablet (two columns) and phone (one column, top bar) layouts.
-- **Motion (GSAP):** all timings come from `MOTION` and `ease` in `src/animations/animationConfig.ts`
-  (fast 0.22 s, base 0.38 s, slow 0.55 s), so changing them changes the whole app. Effects: hero entrance, depth-layered
-  mouse parallax, scroll parallax, cursor-reactive waveform bars, magnetic buttons, cursor light on panels and cards,
-  sliding sidebar highlight, scroll reveals, ring count-up. Everything respects the system "reduce motion" setting and
-  pointer effects are off on touch devices.
-- **Dark theme:** the sun/moon switch in the sidebar (light is the default; the choice is remembered).
+| Endpoint | Used for |
+| --- | --- |
+| `POST /api/predict` (multipart: `file` up to 25 MB, `save_history` `"true"`/`"false"`) | Result card, segment timeline; returns `history_id` when saved |
+| `GET /api/model` | Model Insights, selected model |
+| `GET /api/performance` | Analytics (test and dev metrics), model comparison, Model Insights experiments |
+| `GET /api/stats` | Monitoring, request statistics |
+| `GET /api/drift` | Monitoring, drift, champion vs challenger, model history |
+| `GET /api/history?limit=&offset=` | History page (newest first, default 20, max 100) |
+| `DELETE /api/history/{id}` | Delete one saved recording (204; 404 if missing or not yours) |
+| `DELETE /api/history` | Delete all saved recordings of this browser (`{"deleted": n}`) |
+
+**Visitor id.** Every request to `/api/*` carries `X-Visitor-Id`, an anonymous UUID v4 generated once and kept in `localStorage` (in memory if storage is blocked). It is added in one place, the axios instance in `src/services/api.ts`, and it is the only thing that scopes History.
+
+Errors are HTTP 4xx or 5xx with `{"detail": "message"}`, shown as-is. Types are in `src/types/`, calls in `src/services/`.
+Endpoint paths can be overridden with `VITE_*_PATH` variables (see `.env.example`).
+
+History and consent:
+
+- The toggle "Save this recording to my history" is on by default and its value is kept in `localStorage` (the only other thing stored besides the visitor id and the theme choice). It is sent as `save_history`.
+- History cards play audio with a native `<audio>` element using the signed `audio_url` (about 15 minutes). If playback fails the card asks to refresh the list, which fetches fresh links. In mock mode there is no audio and entries live in memory only.
+- No audio or results are stored in the browser.
+
+Notes on what the UI shows:
+
+- Audio is analysed in 4 s windows every 2 s. The file verdict comes from the mean window score. Only the first 60 s are analysed, and the result card says so when a file is cut.
+- Confidence is score-based (distance of the mean score from the decision threshold). It is not a calibrated probability, and the card says so.
+- With mock mode off, no placeholder values are shown. Missing data shows an empty state, and a null latency shows "n/a".
+
+## Customising
+
+- **Styling:** `src/styles/voxtrace.css` (light theme measured from the mockup, dark theme at the end of the file).
+- **Fonts:** Bricolage Grotesque, Instrument Sans and IBM Plex Mono are bundled from the `@fontsource` packages (imported in `src/main.tsx`), so the app makes no external requests.
+- **Hero artwork:** `public/hero-art.webp` and `public/hero-art-dark.webp`.
+- **Motion:** `src/animations/`. Timings come from `MOTION` and `ease` in `animationConfig.ts`. Everything respects "reduce motion".
+- **Recording:** the microphone is opened with echo cancellation, noise suppression and auto gain off, and stops at 60 s. Recordings are converted to WAV in the browser.
+- **Accepted files:** MP3, WAV, M4A, FLAC, OGG (what the browser can decode), up to 25 MB.
 
 ## Troubleshooting
 
 - **Microphone not working:** needs `http://localhost` or HTTPS plus browser permission.
-- **"Cannot reach the VoxTrace API":** backend not running, wrong `VITE_API_BASE_URL`, or CORS not enabled.
-- **Changed `.env` but nothing changed:** stop and restart `npm run dev`.
+- **"Cannot reach the VoxTrace API":** backend not running, or not on `http://localhost:8000` for the dev proxy.
+- **Changed `.env` but nothing changed:** restart `npm run dev`.
 - **`npm install` fails:** delete `node_modules` and `package-lock.json`, then run it again.

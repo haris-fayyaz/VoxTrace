@@ -1,23 +1,28 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AudioLines, Cpu, FileText, TrendingUp } from 'lucide-react';
 import { AUTO_LOAD_SAMPLE } from '../../config/theme';
 import { useAudioAnalysis } from '../../hooks/useAudioAnalysis';
 import { useAudioRecorder } from '../../hooks/useAudioRecorder';
 import { useReveal } from '../../hooks/useReveal';
+import { useSaveHistory } from '../../hooks/useSaveHistory';
 import { USE_MOCK } from '../../services/api';
 import { makeSampleFile } from '../../utils/sampleAudio';
 import AnalysisResult from './AnalysisResult';
 import AnalyzeButton from './AnalyzeButton';
-import AudioPlayer from './AudioPlayer';
+import AudioPlayer, { type PlayerHandle } from './AudioPlayer';
 import AudioRecorder from './AudioRecorder';
 import AudioUploader from './AudioUploader';
+import SaveOption from './SaveOption';
 
 export default function Workspace() {
-  const a = useAudioAnalysis();
+  const [saveHistory, setSaveHistory] = useSaveHistory();
+  const a = useAudioAnalysis(saveHistory);
   const rec = useAudioRecorder((file) => a.selectAudio(file, 'recording'));
-  const ref = useReveal<HTMLElement>('.tabs, .drop, .mid, .res');
+  const ref = useReveal<HTMLElement>('.tabs, .drop, .mid, .save-bar, .res');
   const sampled = useRef(false);
+  const player = useRef<PlayerHandle>(null);
+  const [time, setTime] = useState(0);
   const { selectAudio } = a;
 
   // Demo mode only: load a generated sample so the workspace is populated on first visit.
@@ -42,11 +47,13 @@ export default function Workspace() {
         : <AudioUploader onFile={(f) => selectAudio(f, 'upload')} onRecord={rec.start} />}
 
       <div className="mid">
-        <AudioPlayer audio={a.audio} scanning={a.status === 'ANALYZING'} onReady={a.markReady} onError={a.fail} onClear={a.reset} />
+        <AudioPlayer ref={player} onTime={setTime} audio={a.audio} scanning={a.status === 'ANALYZING'} onReady={a.markReady} onError={a.fail} onClear={a.reset} />
         <AnalyzeButton status={a.status} canAnalyze={a.canAnalyze} hasAudio={!!a.audio} onAnalyze={a.analyze} onCancel={a.cancel} />
       </div>
 
-      <AnalysisResult status={a.status} result={a.result} error={a.error} audio={a.audio} onRetry={a.analyze} />
+      <SaveOption save={saveHistory} onChange={setSaveHistory} />
+
+      <AnalysisResult status={a.status} result={a.result} error={a.error} audio={a.audio} onRetry={a.analyze} onSeek={(s) => player.current?.seekTo(s)} currentTime={time} />
     </section>
   );
 }

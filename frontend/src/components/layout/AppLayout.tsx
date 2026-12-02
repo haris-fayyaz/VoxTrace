@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Activity, BarChart3, BookOpen, Cpu, Home, Moon, Sun, type LucideIcon } from 'lucide-react';
+import { Activity, BarChart3, BookOpen, Cpu, History, Home, Moon, Sun, type LucideIcon } from 'lucide-react';
 import { ease, gsap, MOTION, prefersReducedMotion } from '../../animations/animationConfig';
 import { useInteractions } from '../../hooks/useInteractions';
 import { useTheme } from '../../hooks/useTheme';
@@ -11,6 +11,7 @@ const NAV: { to: string; label: string; icon: LucideIcon }[] = [
   { to: '/', label: 'Home', icon: Home },
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/model-insights', label: 'Model Insights', icon: Cpu },
+  { to: '/history', label: 'History', icon: History },
   { to: '/monitoring', label: 'Monitoring', icon: Activity },
   { to: '/docs', label: 'Docs', icon: BookOpen },
 ];
@@ -107,7 +108,9 @@ export default function AppLayout() {
       </aside>
       <main className="main">
         <div className="stage">
-          <div className="outlet"><Outlet /></div>
+          <div className="outlet">
+            <Suspense fallback={<div className="page" role="status" aria-live="polite" style={{ color: 'var(--mute)' }}>Loading…</div>}><Outlet /></Suspense>
+          </div>
           <footer className="foot">VoxTrace gives a model estimate of audio authenticity. It does not identify speakers or prove who created a voice.</footer>
         </div>
       </main>

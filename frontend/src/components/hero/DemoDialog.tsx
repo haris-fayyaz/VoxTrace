@@ -4,7 +4,7 @@ import { gsap, prefersReducedMotion } from '../../animations/animationConfig';
 import { scrollToWorkspace } from '../../utils/scroll';
 
 const STEPS = [
-  ['Add audio', 'Upload an MP3, WAV or M4A file, or record your voice with the microphone.'],
+  ['Add audio', 'Upload an MP3, WAV, M4A, FLAC or OGG file, or record your voice with the microphone.'],
   ['Analyze', 'VoxTrace sends the recording to the detection model and shows progress.'],
   ['Read the result', 'You get a Bona Fide or Spoof classification with a confidence score and details.'],
 ];

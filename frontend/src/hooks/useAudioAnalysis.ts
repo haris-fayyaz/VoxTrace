@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { analyzeAudio } from '../services/audioService';
 import { errorMessage } from '../services/api';
@@ -6,7 +7,8 @@ import type { AnalysisStatus, SelectedAudio } from '../types/audio';
 import type { AnalysisResult } from '../types/prediction';
 
 // State machine: IDLE -> FILE_SELECTED -> READY -> ANALYZING -> COMPLETED (+ ERROR, CANCELLED)
-export function useAudioAnalysis() {
+export function useAudioAnalysis(saveHistory: boolean) {
+  const navigate = useNavigate();
   const [status, setStatus] = useState<AnalysisStatus>('IDLE');
   const [audio, setAudio] = useState<SelectedAudio | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
@@ -39,11 +41,12 @@ export function useAudioAnalysis() {
     setStatus('ANALYZING');
     setError(null);
     try {
-      const r = await analyzeAudio(audio.file, controller.signal);
+      const r = await analyzeAudio(audio.file, saveHistory, controller.signal);
       if (controller.signal.aborted) return;
       setResult(r);
       setStatus('COMPLETED');
-      toast.success('Analysis complete');
+      if (r.history_id) toast.success('Saved to History', { action: { label: 'View History', onClick: () => navigate('/history') } });
+      else toast.success('Analysis complete');
     } catch (e) {
       if (controller.signal.aborted) {
         setStatus('CANCELLED');
@@ -55,7 +58,7 @@ export function useAudioAnalysis() {
       setStatus('ERROR');
       toast.error(m);
     }
-  }, [audio]);
+  }, [audio, saveHistory, navigate]);
 
   const cancel = useCallback(() => abortRef.current?.abort(), []);
 

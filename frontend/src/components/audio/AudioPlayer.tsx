@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Headphones, Pause, Play, X } from 'lucide-react';
 import WaveSurfer from 'wavesurfer.js';
 import type { SelectedAudio } from '../../types/audio';
@@ -10,7 +10,11 @@ interface Props {
   onReady: (duration: number, peaks: number[]) => void;
   onError: (message: string) => void;
   onClear: () => void;
+  /** Called about four times a second with the current playback time (seconds). */
+  onTime?: (seconds: number) => void;
 }
+
+export interface PlayerHandle { seekTo: (seconds: number) => void }
 
 // 0-1 loudness per slice, computed from the decoded audio (real data, used by the result card).
 function computePeaks(w: WaveSurfer, bins = 34): number[] {
@@ -28,12 +32,23 @@ function computePeaks(w: WaveSurfer, bins = 34): number[] {
   return out.map((p) => p / mx);
 }
 
-export default function AudioPlayer({ audio, scanning, onReady, onError, onClear }: Props) {
+const AudioPlayer = forwardRef<PlayerHandle, Props>(function AudioPlayer({ audio, scanning, onReady, onError, onClear, onTime }, handle) {
   const container = useRef<HTMLDivElement>(null);
   const ws = useRef<WaveSurfer | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [dur, setDur] = useState(0);
+  const lastEmit = useRef(0);
+  const onTimeRef = useRef(onTime);
+  onTimeRef.current = onTime;
+
+  useImperativeHandle(handle, () => ({
+    seekTo: (seconds: number) => {
+      const w = ws.current;
+      const total = w?.getDuration() ?? 0;
+      if (w && total > 0) w.setTime(Math.max(0, Math.min(seconds, total)));
+    },
+  }), []);
 
   useEffect(() => {
     if (!audio || !container.current) return;
@@ -51,8 +66,13 @@ export default function AudioPlayer({ audio, scanning, onReady, onError, onClear
     });
     ws.current = w;
     setPlaying(false); setTime(0); setDur(0);
+    lastEmit.current = 0;
+    onTimeRef.current?.(0);
     w.on('ready', (d) => { if (!cancelled) { setDur(d); onReady(d, computePeaks(w)); } });
-    w.on('timeupdate', (t) => setTime(t));
+    w.on('timeupdate', (t) => {
+      setTime(t);
+      if (Math.abs(t - lastEmit.current) >= 0.25 || t === 0) { lastEmit.current = t; onTimeRef.current?.(t); }
+    });
     w.on('play', () => setPlaying(true));
     w.on('pause', () => setPlaying(false));
     w.on('finish', () => setPlaying(false));
@@ -95,4 +115,6 @@ export default function AudioPlayer({ audio, scanning, onReady, onError, onClear
       </div>
     </div>
   );
-}
+});
+
+export default AudioPlayer;

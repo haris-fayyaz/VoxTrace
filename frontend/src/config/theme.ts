@@ -11,7 +11,9 @@ export const chartColors = {
 // In mock mode, load a generated 12-second sample on first visit so the workspace looks populated.
 export const AUTO_LOAD_SAMPLE = true;
 
-export const MAX_FILE_MB = 20;
+export const MAX_FILE_MB = 25;
+// Longest clip the backend analyses (it cuts anything longer).
+export const MAX_ANALYSIS_SECONDS = 60;
 export const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
 export const ACCEPTED_AUDIO: Record<string, string[]> = {
   'audio/mpeg': ['.mp3'],
@@ -19,4 +21,8 @@ export const ACCEPTED_AUDIO: Record<string, string[]> = {
   'audio/x-wav': ['.wav'],
   'audio/mp4': ['.m4a'],
   'audio/x-m4a': ['.m4a'],
+  'audio/flac': ['.flac'],
+  'audio/x-flac': ['.flac'],
+  'audio/ogg': ['.ogg', '.oga'],
+  'application/ogg': ['.ogg'],
 };

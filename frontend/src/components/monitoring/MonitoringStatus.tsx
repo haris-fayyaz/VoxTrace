@@ -5,7 +5,13 @@ import { pulseAlert } from '../../animations/dashboardAnimations';
 import type { DriftStatus } from '../../types/monitoring';
 import Badge from '../ui/Badge';
 
-const RETRAIN = { idle: 'No retraining scheduled', pending: 'Retraining pending', evaluating: 'Candidate model under evaluation' };
+const RETRAIN = {
+  idle: 'No retraining scheduled',
+  pending: 'Retraining pending',
+  evaluating: 'Candidate model under evaluation',
+  promoted: 'New model promoted',
+  rolled_back: 'Candidate rolled back',
+};
 
 export default function MonitoringStatus({ d }: { d: DriftStatus }) {
   const alert = d.status === 'drift_detected';
@@ -20,7 +26,7 @@ export default function MonitoringStatus({ d }: { d: DriftStatus }) {
     ['Reference samples', d.reference_samples.toLocaleString()],
     ['Incoming samples', d.incoming_samples.toLocaleString()],
     ['Model version', d.model_version],
-    ['Last checked', new Date(d.last_checked).toLocaleString()],
+    ['Last checked', d.last_checked ? new Date(d.last_checked).toLocaleString() : '—'],
     ['Retraining', RETRAIN[d.retraining]],
   ];
   return (

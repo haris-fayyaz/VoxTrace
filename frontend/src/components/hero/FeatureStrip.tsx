@@ -3,8 +3,8 @@ import { useReveal } from '../../hooks/useReveal';
 
 // `planned: true` shows a small "Planned" tag so the page never claims something that is not built yet.
 const ITEMS = [
-  { icon: ShieldCheck, title: 'Robust Detection', sub: 'for Real-World Use', planned: false },
-  { icon: Zap, title: 'Real-Time Analysis', sub: 'in Seconds', planned: false },
+  { icon: ShieldCheck, title: 'Segment-Level Detection', sub: '4-second windows', planned: false },
+  { icon: Zap, title: 'Latency Tracking', sub: 'p50 and p95 per request', planned: false },
   { icon: CloudUpload, title: 'AWS Deployment', sub: 'for Scalability', planned: true },
   { icon: BarChart3, title: 'MLflow Tracking', sub: 'for Transparency', planned: true },
 ];
