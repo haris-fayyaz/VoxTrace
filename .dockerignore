@@ -1,0 +1,41 @@
+# Keeps the build context small and stops private or bulky files from reaching the build.
+# Only files the Dockerfile copies matter for caching, but a small context uploads faster.
+
+# Version control and CI
+.git
+.github
+
+# Local environments and caches
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+**/node_modules
+frontend/dist
+
+# Data, experiments and runtime state (large, and not needed in the image)
+data
+mlruns
+mlflow.db
+runtime
+notebooks
+.dvc
+
+# Secrets. Compose reads .env itself and passes values in as variables.
+.env
+.env.*
+
+# Not part of the application
+tests
+*.md
+docker-compose*.yml
+Dockerfile
+.dockerignore
+deploy
+dvc.yaml
+dvc.lock
+params.smoke.yaml
+measure_memory.py
