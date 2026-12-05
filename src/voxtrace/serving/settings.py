@@ -15,6 +15,11 @@ def _read_int(name: str, default: int) -> int:
     return int(os.environ.get(name, default))
 
 
+def _read_optional_path(name: str) -> Path | None:
+    value = os.environ.get(name)
+    return Path(value) if value else None
+
+
 @dataclass(frozen=True)
 class ServingSettings:
     """Limits and sliding-window settings used when analysing a recording."""
@@ -26,6 +31,7 @@ class ServingSettings:
 
     reports_dir: Path = Path("reports")  # evaluation reports written by the pipeline
     frontend_dir: Path = Path("frontend/dist")  # built React app
+    model_dir: Path | None = None  # folder with a baked-in model; the registry is used when unset
 
     database_url: str = "sqlite:///runtime/voxtrace.db"  # PostgreSQL when deployed
     audio_store: str = "local"  # "local" folder for development, "s3" when deployed
@@ -61,6 +67,7 @@ class ServingSettings:
             ),
             reports_dir=Path(os.environ.get("VOXTRACE_REPORTS_DIR", defaults.reports_dir)),
             frontend_dir=Path(os.environ.get("VOXTRACE_FRONTEND_DIR", defaults.frontend_dir)),
+            model_dir=_read_optional_path("VOXTRACE_MODEL_DIR"),
             database_url=os.environ.get("VOXTRACE_DATABASE_URL", defaults.database_url),
             audio_store=os.environ.get("VOXTRACE_AUDIO_STORE", defaults.audio_store),
             audio_dir=Path(os.environ.get("VOXTRACE_AUDIO_DIR", defaults.audio_dir)),

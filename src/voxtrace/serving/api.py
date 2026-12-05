@@ -29,6 +29,7 @@ from voxtrace.config import load_params
 from voxtrace.logging_utils import configure_logging
 from voxtrace.serving.audio_io import AudioDecodeError, decode_audio
 from voxtrace.serving.audio_store import AudioStore, LocalAudioStore, content_type_for
+from voxtrace.serving.bundle import load_bundle
 from voxtrace.serving.catalog import (
     REGISTERED_MODEL_NAME,
     EvaluationUnavailableError,
@@ -315,10 +316,19 @@ def create_app(
 
 
 def create_default_app() -> FastAPI:
-    """Load the champion from the registry and build the app. Used by uvicorn."""
+    """Load the model and build the app. Used by uvicorn.
+
+    With ``VOXTRACE_MODEL_DIR`` the model is read from a folder exported at build time (the
+    Docker image does this). Otherwise it is loaded from the MLflow registry.
+    """
     configure_logging()
     params = load_params()
     settings = ServingSettings.from_environment()
-    predictor = ChampionPredictor.load(params, settings, os.environ.get(RUN_ID_ENV_VAR))
+    if settings.model_dir is not None:
+        champion, links, info = load_bundle(settings.model_dir)
+        predictor = ChampionPredictor(champion, params, settings, loaded_from_alias=info.from_alias)
+    else:
+        predictor = ChampionPredictor.load(params, settings, os.environ.get(RUN_ID_ENV_VAR))
+        links = RunLinks.for_run(predictor.champion.run_id)
     logger.info("Serving model: %s", predictor.model_info())
-    return create_app(predictor, settings, RunLinks.for_run(predictor.champion.run_id))
+    return create_app(predictor, settings, links)
