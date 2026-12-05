@@ -32,6 +32,7 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.11" # the version the project is developed and tested on
+  TORCH_VERSION: "2.15.0" # keep equal to TORCH_VERSION in the Dockerfile
   # The PostgreSQL service below is only used for tests. The password is not a secret.
   TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/voxtrace_test
 
@@ -71,17 +72,23 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip # reuse downloaded packages between runs
-          cache-dependency-path: pyproject.toml # refresh the cache when dependencies change
+          cache-dependency-path: requirements-ci-lock.txt # refresh the cache when the pins change
 
       # The default torch package for Linux ships with GPU libraries and is several gigabytes.
-      # The tests never use a GPU, so install the small CPU-only build first. The next step
-      # then sees that torch is already present and does not download the large one.
+      # The tests never use a GPU, so install the small CPU-only build, at the same version
+      # as the Docker image.
       - name: Install CPU-only PyTorch
-        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+        run: pip install "torch==${TORCH_VERSION}" --index-url https://download.pytorch.org/whl/cpu
 
-      # "dev" adds the test and lint tools. "serve" adds the web service libraries.
+      # Every other package comes from the lock file, with exact versions. A new release of
+      # ruff, mypy or any library cannot break CI until the lock file is updated on purpose
+      # (python scripts/update_locks.py).
+      - name: Install dependencies from the lock file
+        run: pip install -r requirements-ci-lock.txt
+
+      # The project itself. Its dependencies are already installed, so none are resolved here.
       - name: Install the project
-        run: pip install -e ".[dev,serve]"
+        run: pip install --no-deps -e .
 
       # Style and common mistakes. Notebooks are skipped on purpose, only code is checked.
       - name: Lint (ruff)
