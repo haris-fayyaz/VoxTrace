@@ -6,7 +6,7 @@
 # From slowest and rarest to fastest and most frequent:
 #
 #   1. system packages (ffmpeg)           changes almost never
-#   2. Python packages                    changes when pyproject.toml dependencies change
+#   2. Python packages                    changes when requirements-lock.txt changes
 #   3. Node packages                      changes when frontend/package-lock.json changes
 #   4. the model                          changes when a new champion is promoted
 #   5. params.yaml and reports/           changes when the pipeline is re-run
@@ -37,29 +37,17 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # ---------------------------------------------------------------------------
-# Stage: requirements. Turns pyproject.toml into a plain list of packages.
-#
-# Why a separate stage: a Docker layer is reused only while the files it copies are
-# unchanged. Copying pyproject.toml straight into the install step would reinstall
-# everything after any edit to that file, even to the ruff settings. This stage copies it,
-# but the install step copies only the generated list, which changes only when the
-# dependencies change.
-#
-# dvc is left out because only the training pipeline uses it. torch is left out because it
-# is installed separately below, as the small CPU-only build.
-# ---------------------------------------------------------------------------
-FROM python:${PYTHON_VERSION}-slim AS requirements
-WORKDIR /work
-COPY pyproject.toml scripts/export_requirements.py ./
-RUN python export_requirements.py pyproject.toml --extra serve --exclude dvc torch \
-    > requirements.txt
-
-# ---------------------------------------------------------------------------
 # Stage: python-deps. A virtual environment with every Python package. The slow step.
+#
+# The packages come from requirements-lock.txt, which pins every package to an exact
+# version. The layer is rebuilt only when that file changes, so two builds of the same
+# commit contain the same packages. Regenerate the file with scripts/update_locks.py.
+# dvc (training only) and torch (installed below) are not in it.
 # ---------------------------------------------------------------------------
 FROM base AS python-deps
 
-# The version the model was verified with. Change it on purpose, not by accident.
+# The version the model was verified with. Keep it equal to TORCH_VERSION in
+# .github/workflows/ci.yml, so CI tests what the image runs.
 ARG TORCH_VERSION=2.15.0
 
 ENV VIRTUAL_ENV=/opt/venv
@@ -72,9 +60,9 @@ RUN python -m venv "${VIRTUAL_ENV}"
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install "torch==${TORCH_VERSION}" --index-url https://download.pytorch.org/whl/cpu
 
-COPY --from=requirements /work/requirements.txt /tmp/requirements.txt
+COPY requirements-lock.txt /tmp/requirements-lock.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -r /tmp/requirements.txt
+    pip install -r /tmp/requirements-lock.txt
 
 # ---------------------------------------------------------------------------
 # Stage: model. Exports the champion from the MLflow registry into a folder.
