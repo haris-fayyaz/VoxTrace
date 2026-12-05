@@ -1,0 +1,109 @@
+# VoxTrace stack: the app, PostgreSQL, Caddy (HTTPS) and, optionally, the Grafana agent.
+#
+# This file describes what RUNS. It has no build instructions, so a server only needs to
+# pull the finished image. For building locally, docker-compose.override.yml is loaded on
+# top of this file automatically when you run "docker compose" without -f.
+#
+# All settings come from a .env file next to this one. Start from .env.example.
+#
+# Where data lives (named volumes, stored on the host's disk, which is the EBS disk on EC2):
+#   pgdata        PostgreSQL data: history and the monitoring log
+#   caddy_data    HTTPS certificates. Keep it, or Let's Encrypt is asked again at every start.
+#   audio_data    saved recordings, only when AUDIO_STORE=local. On AWS they go to S3 instead.
+#   alloy_data    the Grafana agent's position and buffer
+# Code and the model are inside the image, so changing them never needs a volume.
+
+name: voxtrace
+
+services:
+  app:
+    image: ${APP_IMAGE:-voxtrace-app:local}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      VOXTRACE_DATABASE_URL: postgresql+psycopg://voxtrace:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/voxtrace
+      VOXTRACE_AUDIO_STORE: ${AUDIO_STORE:-local}
+      VOXTRACE_S3_BUCKET: ${S3_BUCKET:-}
+      VOXTRACE_S3_REGION: ${S3_REGION:-}
+      VOXTRACE_AUDIO_SIGNING_SECRET: ${AUDIO_SIGNING_SECRET:-}
+      # boto3 reads the region from here. Credentials come from the EC2 instance role.
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+    volumes:
+      - audio_data:/app/runtime/audio
+    # Not published to the host. Only Caddy can reach the app.
+    expose:
+      - "8000"
+    # Stops a memory spike from taking the database down with it. The app peaks near 550 MB.
+    mem_limit: 1100m
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: voxtrace
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: voxtrace
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voxtrace -d voxtrace"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 300m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      # ":80" serves plain HTTP (local testing). A domain such as myapp.duckdns.org makes Caddy
+      # get a free HTTPS certificate on its own. The microphone only works over HTTPS.
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 100m
+
+  # The Grafana agent sends the app's /metrics to Grafana Cloud. It only starts when the
+  # "monitoring" profile is on: set COMPOSE_PROFILES=monitoring in .env.
+  alloy:
+    image: ${ALLOY_IMAGE:-grafana/alloy:v1.20.0}
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    command:
+      - run
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    environment:
+      GRAFANA_PROM_URL: ${GRAFANA_PROM_URL:-}
+      GRAFANA_PROM_USER: ${GRAFANA_PROM_USER:-}
+      GRAFANA_PROM_KEY: ${GRAFANA_PROM_KEY:-}
+    volumes:
+      - ./deploy/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy_data:/var/lib/alloy/data
+    mem_limit: 200m
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+  audio_data:
+  alloy_data:

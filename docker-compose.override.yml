@@ -1,0 +1,35 @@
+# Loaded automatically on top of docker-compose.yml when you run "docker compose" without -f.
+# It adds the build instructions. A production server does not use this file: it runs
+# "docker compose -f docker-compose.yml ..." and pulls an image built elsewhere (CI).
+#
+# Build the image on your machine
+# -------------------------------
+# 1. Give the build access to the model registry (PowerShell):
+#      $env:MLFLOW_TRACKING_URI      = "https://dagshub.com/haris-fayyaz/VoxTrace.mlflow"
+#      $env:MLFLOW_TRACKING_USERNAME = "haris-fayyaz"
+#      $env:MLFLOW_TRACKING_PASSWORD = "<your DagsHub token>"
+#      $env:DAGSHUB_TOKEN            = $env:MLFLOW_TRACKING_PASSWORD
+# 2. Say which champion the image should contain:
+#      $env:MODEL_RUN_ID = python scripts/fetch_champion.py --print-run-id
+# 3. Build and start:
+#      docker compose up --build
+#
+# After a code change, run "docker compose up --build" again. Only the layers that depend on
+# the changed files are rebuilt. Keep MODEL_RUN_ID the same and the model is not downloaded
+# again. Set it to the new champion's run id after promoting a model.
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-https://dagshub.com/haris-fayyaz/VoxTrace.mlflow}
+        MLFLOW_TRACKING_USERNAME: ${MLFLOW_TRACKING_USERNAME:-haris-fayyaz}
+        MODEL_RUN_ID: ${MODEL_RUN_ID:-}
+        GIT_SHA: ${GIT_SHA:-local}
+      secrets:
+        - dagshub_token
+
+secrets:
+  dagshub_token:
+    environment: DAGSHUB_TOKEN

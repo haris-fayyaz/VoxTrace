@@ -1,0 +1,23 @@
+// The Grafana agent. It reads the app's /metrics endpoint every 15 seconds and sends the
+// numbers to Grafana Cloud. The address and the login come from environment variables set
+// in docker-compose.yml (from .env).
+
+prometheus.scrape "voxtrace" {
+  targets = [
+    {"__address__" = "app:8000", "job" = "voxtrace"},
+  ]
+  metrics_path    = "/metrics"
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_PROM_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_PROM_USER")
+      password = sys.env("GRAFANA_PROM_KEY")
+    }
+  }
+}

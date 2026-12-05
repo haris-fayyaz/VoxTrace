@@ -1,0 +1,23 @@
+# Caddy is the only service that listens on the public ports. It gets and renews the HTTPS
+# certificate by itself and forwards every request to the app.
+#
+# SITE_ADDRESS comes from .env. A domain name turns HTTPS on. ":80" is plain HTTP for local
+# testing.
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# The app accepts 25 MB. Refuse anything clearly larger before it reaches the app.
+	request_body {
+		max_size 30MB
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		# The recording feature needs the microphone, and nothing else on the page may use it.
+		Permissions-Policy "microphone=(self)"
+	}
+
+	reverse_proxy app:8000
+}
