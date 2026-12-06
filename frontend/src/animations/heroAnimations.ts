@@ -10,8 +10,8 @@ export function heroIntro() {
     .from('.hero-ribbons', { opacity: 0, duration: 0.8 }, 0.05)
     .from('.hero-copy h1 .w', { yPercent: 115, rotate: 2.5, duration: 0.6, stagger: MOTION.stagger }, 0.05)
     .from('.hero-sub', { y: 16, opacity: 0, duration: MOTION.base }, 0.35)
-    .from('.hero-actions > *', { y: 16, opacity: 0, duration: MOTION.base, stagger: 0.07 }, 0.42)
-    .from('.get-started', { y: -14, opacity: 0, duration: MOTION.base }, 0.4)
+    .fromTo('.hero-actions > *', { y: 16, opacity: 0 }, { y: 0, opacity: 1, duration: MOTION.base, stagger: 0.07, clearProps: 'opacity' }, 0.42)
+    .fromTo('.get-started', { y: -14, opacity: 0 }, { y: 0, opacity: 1, duration: MOTION.base, clearProps: 'opacity' }, 0.4)
     .from('.hero .wave', { opacity: 0, duration: 0.5, stagger: 0.1 }, 0.5)
     .from('.chip, .shield-big', { opacity: 0, scale: 0.92, duration: MOTION.slow, stagger: 0.1 }, 0.55);
 }
@@ -21,7 +21,7 @@ export function heroAmbient(root: HTMLElement) {
   gsap.to('.chip', { yPercent: -6, duration: 2.2, yoyo: true, repeat: -1, ease: 'sine.inOut' });
   gsap.to('.shield-big', { yPercent: -8, rotate: 2, duration: 2.6, yoyo: true, repeat: -1, ease: 'sine.inOut' });
   gsap.to('.hero-art', { yPercent: 9, ease: 'none', scrollTrigger: { trigger: root, start: 'top top', end: 'bottom top', scrub: 0.3 } });
-  gsap.to('.hero-copy', { yPercent: -6, opacity: 0.55, ease: 'none', scrollTrigger: { trigger: root, start: 'top top', end: 'bottom 20%', scrub: 0.3 } });
+  gsap.to('.hero-copy', { yPercent: -6, ease: 'none', scrollTrigger: { trigger: root, start: 'top top', end: 'bottom 20%', scrub: 0.3 } });
 }
 
 /** Depth-layered mouse parallax. Returns a cleanup function. */

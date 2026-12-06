@@ -87,7 +87,7 @@ export default function AppLayout() {
     if (firstPage.current) { firstPage.current = false; return; }
     if (prefersReducedMotion()) return;
     const t = gsap.fromTo('.outlet', { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.28, ease: ease.out, clearProps: 'transform,opacity' });
-    return () => { t.kill(); };
+        return () => { t.kill(); gsap.set('.outlet', { clearProps: 'transform,opacity' }); };
   }, [pathname]);
 
   return (

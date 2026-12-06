@@ -145,7 +145,7 @@ function Done({ result, audio, onSeek, currentTime }: { result: Result; audio: S
       <div className="res-top">
         <span className="badge">{good ? <Check className="i" /> : <ShieldAlert className="i" />}</span>
         <div>
-          <h3>{good ? 'Real Human Voice' : 'AI-Generated Voice Detected'}</h3>
+          <h3>{good ? 'Real Human Voice' : 'AI-Generated OR Manipulated Voice'}</h3>
           <p>{good ? 'This audio appears to be genuine.' : 'Signs of AI generation or manipulation.'}</p>
         </div>
       </div>

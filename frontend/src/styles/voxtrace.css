@@ -338,7 +338,7 @@ h1 .ln{width:max-content}
 /* ======================================================================
    Interaction layer (driven by GSAP in src/hooks/useInteractions.ts)
    ====================================================================== */
-[data-magnetic]{transition:box-shadow .2s,filter .2s,background .2s,opacity .2s;will-change:transform}
+[data-magnetic]{transition:box-shadow .2s,filter .2s,background .2s;will-change:transform}
 [data-spot]::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .25s;z-index:0;
   background:radial-gradient(420px circle at var(--mx,50%) var(--my,50%),rgba(122,108,255,.16),transparent 62%)}
 [data-spot]:hover::before{opacity:1}
