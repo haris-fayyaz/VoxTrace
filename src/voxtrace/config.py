@@ -105,6 +105,26 @@ class CnnParams:
 
 
 @dataclass(frozen=True)
+class GateParams:
+    """Limits of the CI evaluation gate. ``None`` means the limit is not set yet."""
+
+    max_eer: float | None
+    min_recall_spoof: float | None
+    min_recall_bonafide: float | None
+
+    def __post_init__(self) -> None:
+        """Reject values that are not rates, for example 8 typed instead of 0.08."""
+        for name, value in vars(self).items():
+            if value is not None and not 0.0 <= value <= 1.0:
+                raise ValueError(f"gate.{name} must be between 0 and 1, got {value}.")
+
+    @property
+    def is_set(self) -> bool:
+        """True when every limit has a value."""
+        return all(value is not None for value in vars(self).values())
+
+
+@dataclass(frozen=True)
 class MlflowParams:
     """Experiment tracking and model registry names."""
 
@@ -124,6 +144,7 @@ class Params:
     svm: SvmParams
     random_forest: RandomForestParams
     cnn: CnnParams
+    gate: GateParams
     mlflow: MlflowParams
 
 
@@ -150,6 +171,7 @@ def load_params(path: Path | None = None) -> Params:
         svm=_build(SvmParams, raw["svm"]),
         random_forest=_build(RandomForestParams, raw["random_forest"]),
         cnn=_build(CnnParams, raw["cnn"]),
+        gate=_build(GateParams, raw["gate"]),
         mlflow=_build(MlflowParams, raw["mlflow"]),
     )
 

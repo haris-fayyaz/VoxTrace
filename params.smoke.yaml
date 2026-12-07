@@ -42,6 +42,15 @@ cnn:
   early_stopping_patience: 3
   dropout: 0.3
 
+# Limits for the CI evaluation gate. The gate scores the model that goes into the image on
+# the fixed gate slice (eval_gate/) and fails the build when a limit is broken.
+# null means "not set yet": the gate refuses to run until all three are numbers between 0 and 1.
+# These are not read by any DVC stage, so editing them never reruns the pipeline.
+gate:
+  max_eer: null  # equal error rate must be at or below this
+  min_recall_spoof: null  # share of spoof clips caught must be at or above this
+  min_recall_bonafide: null  # share of real voices accepted must be at or above this
+
 mlflow:
   experiment_name: voxtrace-spoof-detection
   registered_model_name: voxtrace-spoof-detector
