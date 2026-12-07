@@ -67,6 +67,8 @@ set_image "$IMAGE"
 # 3. Success, or roll back. A failed "up" counts as a failed deploy too.
 if "${COMPOSE[@]}" up -d && wait_healthy; then
   echo "The new version is healthy."
+  "${COMPOSE[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile \
+    || echo "Warning: Caddy reload failed. Reload it by hand."
   if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$IMAGE" ]; then
     docker image rm "$PREVIOUS" > /dev/null 2>&1 || true   # free disk space
   fi
