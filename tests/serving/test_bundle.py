@@ -43,7 +43,9 @@ def registry(tmp_path: Path) -> Iterator[str]:
     features = rng.normal(size=(40, 4))
     labels = np.array([0, 1] * 20)
     model = SVC().fit(features, labels)
-    experiment = mlflow.create_experiment("test", artifact_location=str(tmp_path / "artifacts"))
+    experiment = mlflow.create_experiment(
+        "test", artifact_location=(tmp_path / "artifacts").as_uri()
+    )
     with mlflow.start_run(experiment_id=experiment) as run:
         mlflow.set_tags({"model_family": "svm", "feature_set": "mfcc_stats"})
         mlflow.log_metric("dev_decision_threshold", 0.25)
