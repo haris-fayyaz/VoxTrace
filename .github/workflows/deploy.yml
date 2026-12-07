@@ -1,0 +1,176 @@
+# Continuous deployment for VoxTrace.
+#
+# What this file does:
+#   When the CI workflow succeeds on main, this workflow
+#     1. builds the Docker image (React app + FastAPI server + the champion model),
+#     2. pushes it to Amazon ECR, tagged with the first 7 characters of the commit id,
+#     3. tells the EC2 server, through AWS SSM, to run deploy/deploy.sh (pull, restart,
+#        health check, automatic rollback),
+#     4. checks that the public site answers over HTTPS.
+#
+# No AWS keys are stored in GitHub. The job asks GitHub for a short-lived identity token and
+# AWS exchanges it for temporary credentials (role voxtrace-github-deploy, which only this
+# repository's main branch may use).
+#
+# Settings it needs (Settings > Secrets and variables > Actions):
+#   variable AWS_ROLE_ARN       the role above
+#   variable EC2_INSTANCE_ID    the server, i-...
+#   variable MODEL_RUN_ID       run id of the champion model that goes into the image
+#   secret   DAGSHUB_TOKEN      lets the image build download the model from DagsHub
+#
+# To ship a newly promoted model: change MODEL_RUN_ID, then run this workflow by hand
+# (Actions tab, Deploy, Run workflow).
+
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch: # lets you start a deploy by hand, for example after changing MODEL_RUN_ID
+
+# One deploy at a time. A newer one waits instead of cutting the running one in half.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # needed to ask GitHub for the identity token that AWS checks
+
+env:
+  AWS_REGION: eu-north-1
+  ECR_REPOSITORY: voxtrace
+  SITE_URL: https://voxtrace-detect.duckdns.org
+  SERVER_DIR: /home/ssm-user/voxtrace
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    name: Build, push and deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Only after a successful CI run that came from a push to main. The "push" check also
+    # stops a pull request from another repository from triggering a deploy.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+
+    env:
+      # The exact commit that CI tested, not whatever main is by the time this starts.
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+    steps:
+      # Stop early, with a clear message, if a setting is missing.
+      - name: Check the settings exist
+        env:
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          MODEL_RUN_ID: ${{ vars.MODEL_RUN_ID }}
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+        run: |
+          for name in AWS_ROLE_ARN EC2_INSTANCE_ID MODEL_RUN_ID DAGSHUB_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the repository settings"
+              exit 1
+            fi
+          done
+
+      - name: Check out the tested commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false # the later steps never need to push to GitHub
+
+      - name: Name the image
+        id: version
+        run: echo "tag=${SHA::7}" >> "$GITHUB_OUTPUT"
+
+      # Trade GitHub's identity token for temporary AWS credentials.
+      - name: Get temporary AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # The Dockerfile downloads the champion model from DagsHub while it builds. The token
+      # is given as a build secret, so it is never written into an image layer.
+      # provenance/sbom off: ECR then holds one plain image per push, so the "keep the last 3
+      # images" rule counts real versions only.
+      - name: Build and push the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.version.outputs.tag }}
+          build-args: |
+            MODEL_RUN_ID=${{ vars.MODEL_RUN_ID }}
+            GIT_SHA=${{ env.SHA }}
+          secrets: |
+            dagshub_token=${{ secrets.DAGSHUB_TOKEN }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Ask the server to deploy. SSM Run Command needs no SSH key and no open port.
+      - name: Deploy on the server
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.version.outputs.tag }}
+        run: |
+          # 1. Bring the server's copy of the repo to this commit (compose file, Caddyfile,
+          #    deploy script), then run the deploy script. "&&" stops at the first failure.
+          REMOTE="cd ${SERVER_DIR} && sudo -H -u ssm-user git fetch --quiet origin main && sudo -H -u ssm-user git merge --ff-only ${SHA} && bash deploy/deploy.sh ${IMAGE}"
+          PARAMS="$(jq -nc --arg c "$REMOTE" '{commands: [$c], executionTimeout: ["1200"]}')"
+
+          COMMAND_ID="$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "deploy ${SHA::7}" \
+            --parameters "$PARAMS" \
+            --query Command.CommandId --output text)"
+          echo "SSM command: $COMMAND_ID"
+
+          # 2. Wait for it to finish (up to 20 minutes).
+          STATUS=Pending
+          for _ in $(seq 1 120); do
+            STATUS="$(aws ssm get-command-invocation --command-id "$COMMAND_ID" \
+              --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)"
+            case "$STATUS" in Success | Failed | Cancelled | TimedOut) break ;; esac
+            sleep 10
+          done
+
+          # 3. Show what the server printed. deploy.sh prints no application logs.
+          echo "Final status: $STATUS"
+          echo "----- server output -----"
+          aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" \
+            --query StandardOutputContent --output text
+          echo "----- server errors -----"
+          aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" \
+            --query StandardErrorContent --output text
+          [ "$STATUS" = "Success" ]
+
+      # The view from outside: DNS, HTTPS certificate, Caddy and the app, all in one request.
+      - name: Check the public site
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS --max-time 10 -o /dev/null -w "attempt $i: HTTP %{http_code}\n" "${SITE_URL}/health"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::${SITE_URL}/health did not answer after the deploy"
+          exit 1
