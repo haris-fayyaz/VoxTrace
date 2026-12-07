@@ -1,0 +1,18 @@
+ASVspoof 2019 derived data: licence and attribution notice
+=========================================================
+
+The files in this folder are a derived database of the ASVspoof 2019 Logical Access (LA)
+database. They contain features of 300 dev clips (MFCC statistics and log-mel
+spectrograms), not the original audio.
+
+Source database:  ASVspoof 2019, University of Edinburgh (Edinburgh DataShare)
+DOI:              https://doi.org/10.7488/ds/2555
+
+Licence:          Open Data Commons Attribution License (ODC-By) v1.0
+Full licence:     https://opendatacommons.org/licenses/by/1-0/
+
+You are free to share, create works from and adapt this database, including for commercial
+use, as long as you credit the source database above and keep this notice with it.
+
+Changes made to the source database: a fixed subset of 300 dev clips was selected,
+the audio was converted into features, and the audio was not copied.
