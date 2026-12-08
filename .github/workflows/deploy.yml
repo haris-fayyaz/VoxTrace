@@ -19,7 +19,9 @@
 #   secret   DAGSHUB_TOKEN      lets the image build download the model from DagsHub
 #
 # To ship a newly promoted model: change MODEL_RUN_ID, then run this workflow by hand
-# (Actions tab, Deploy, Run workflow).
+# (Actions tab, Deploy, Run workflow). A hand run first runs the evaluation gate (eval-gate.yml)
+# and deploys only if the gate passes. A run started by a successful CI does not run it again,
+# because CI already ran the same gate on the same commit.
 
 name: Deploy
 
@@ -50,16 +52,29 @@ defaults:
     shell: bash
 
 jobs:
+  # Only for hand runs. A CI-triggered run skips this job (its gate already ran in CI).
+  gate:
+    name: Evaluation gate
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/eval-gate.yml
+    secrets: inherit
+
   deploy:
     name: Build, push and deploy
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # Only after a successful CI run that came from a push to main. The "push" check also
-    # stops a pull request from another repository from triggering a deploy.
+    needs: [gate]
+    # always() lets this job run even when the gate job is skipped (CI-triggered runs).
+    # Then it must be one of two cases:
+    #   - a hand run whose gate passed, or
+    #   - a successful CI run that came from a push to main. The "push" check also stops a
+    #     pull request from another repository from triggering a deploy.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push')
+      always() &&
+      ((github.event_name == 'workflow_dispatch' && needs.gate.result == 'success') ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push'))
 
     env:
       # The exact commit that CI tested, not whatever main is by the time this starts.
