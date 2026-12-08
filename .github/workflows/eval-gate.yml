@@ -1,0 +1,90 @@
+# Evaluation gate for VoxTrace.
+#
+# What this file does:
+#   Downloads the model that goes into the Docker image (run id MODEL_RUN_ID) exactly the way
+#   the Dockerfile does, scores it on the fixed gate slice in eval_gate/, and fails when a limit
+#   from the "gate" section of params.yaml is broken. A red gate means CI is red, so the Deploy
+#   workflow does not run.
+#
+# It is called by ci.yml. You can also start it by hand (Actions tab, Evaluation gate, Run
+# workflow), for example to test a new MODEL_RUN_ID before shipping it.
+#
+# Settings it needs (Settings > Secrets and variables > Actions), the same ones Deploy uses:
+#   variable MODEL_RUN_ID   run id of the champion model that goes into the image
+#   secret   DAGSHUB_TOKEN  lets the job download the model from DagsHub
+
+name: Evaluation gate
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11"
+  TORCH_VERSION: "2.15.0" # keep equal to TORCH_VERSION in ci.yml and the Dockerfile
+  # Keep equal to the defaults in the Dockerfile. Neither value is a secret.
+  MLFLOW_TRACKING_URI: https://dagshub.com/haris-fayyaz/VoxTrace.mlflow
+  MLFLOW_TRACKING_USERNAME: haris-fayyaz
+
+jobs:
+  eval-gate:
+    name: Evaluation gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      # Stop early, with a clear message, if a setting is missing.
+      - name: Check the settings exist
+        env:
+          MODEL_RUN_ID: ${{ vars.MODEL_RUN_ID }}
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+        run: |
+          for name in MODEL_RUN_ID DAGSHUB_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in Settings > Secrets and variables > Actions."
+              exit 1
+            fi
+          done
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-ci-lock.txt
+
+      # Same install as the backend job in ci.yml: the small CPU-only torch, then the lock file.
+      - name: Install CPU-only PyTorch
+        run: pip install "torch==${TORCH_VERSION}" --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install dependencies from the lock file
+        run: pip install -r requirements-ci-lock.txt
+
+      - name: Install the project
+        run: pip install --no-deps -e .
+
+      # The same command the Dockerfile runs. It also fails when the champion in the registry is
+      # not MODEL_RUN_ID, so the gate always checks the model that Deploy would ship.
+      - name: Download the model
+        env:
+          MODEL_RUN_ID: ${{ vars.MODEL_RUN_ID }}
+          MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_TOKEN }}
+        run: python scripts/fetch_champion.py --dest model --expect-run-id "$MODEL_RUN_ID"
+
+      - name: Score the gate slice and check the limits
+        run: python scripts/eval_gate.py --model-dir model --report reports/gate.json
+
+      # Keep the numbers, also when the gate fails.
+      - name: Save the gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-report
+          path: reports/gate.json
+          if-no-files-found: ignore

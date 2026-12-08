@@ -2,15 +2,18 @@
 #
 # What this file does:
 #   Every time code is pushed to main, or a pull request is opened or updated, GitHub starts
-#   two independent jobs on fresh Linux machines:
-#     1. backend:  checks the Python code (style, types, tests on SQLite and on PostgreSQL).
-#     2. frontend: checks the React app (type check and production build).
-#   A third job, "ci-passed", turns the two results into ONE status. Use that single check
+#   independent jobs on fresh Linux machines:
+#     1. backend:   checks the Python code (style, types, tests on SQLite and on PostgreSQL).
+#     2. frontend:  checks the React app (type check and production build).
+#     3. eval-gate: scores the model that will be deployed on the fixed gate slice and fails
+#                   when a limit in params.yaml is broken (see eval-gate.yml). It needs the
+#                   DagsHub token, so it runs on pushes and manual runs, not on pull requests.
+#   A last job, "ci-passed", turns the results into ONE status. Use that single check
 #   as the required check in branch protection, so a merge is blocked unless everything is green.
 #
-# What this file does not do (yet):
-#   It does not build the Docker image or deploy. Those come with the CD workflow. The
-#   evaluation gate (scoring the model on the held-out slice) is added to this file later.
+# What this file does not do:
+#   It does not build the Docker image or deploy. The Deploy workflow does that, and only
+#   after this workflow succeeded on main. So a model that fails the gate is never deployed.
 
 name: CI
 
@@ -149,18 +152,35 @@ jobs:
         run: npm run build
 
   # ---------------------------------------------------------------------------
+  # Evaluation gate: the model that will be deployed must meet the limits in params.yaml
+  # ---------------------------------------------------------------------------
+  eval-gate:
+    name: Evaluation gate
+    # The job needs the DagsHub token, which pull requests from forks and bots cannot read.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/eval-gate.yml
+    secrets: inherit
+
+  # ---------------------------------------------------------------------------
   # One summary status for branch protection
   # ---------------------------------------------------------------------------
   ci-passed:
     name: CI passed
     runs-on: ubuntu-latest
-    needs: [backend, frontend]
+    needs: [backend, frontend, eval-gate]
     # Run even when a job failed, otherwise this check would show "skipped" instead of "failed".
     if: always()
     steps:
-      - name: Fail unless both jobs succeeded
+      - name: Fail unless every job succeeded
         run: |
-          echo "backend:  ${{ needs.backend.result }}"
-          echo "frontend: ${{ needs.frontend.result }}"
+          echo "backend:   ${{ needs.backend.result }}"
+          echo "frontend:  ${{ needs.frontend.result }}"
+          echo "eval-gate: ${{ needs.eval-gate.result }}"
           test "${{ needs.backend.result }}" = "success"
           test "${{ needs.frontend.result }}" = "success"
+          # The gate is skipped on pull requests and only there. On a push it must succeed.
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            test "${{ needs.eval-gate.result }}" = "skipped"
+          else
+            test "${{ needs.eval-gate.result }}" = "success"
+          fi

@@ -43,12 +43,14 @@ cnn:
 
 # Limits for the CI evaluation gate. The gate scores the model that goes into the image on
 # the fixed gate slice (eval_gate/) and fails the build when a limit is broken.
-# null means "not set yet": the gate refuses to run until all three are numbers between 0 and 1.
+# Measured on the first champion (300 clips): EER 0.0100, spoof recall 0.9933, bonafide recall 0.9733.
+# The limits are looser on purpose: the slice is small (150 clips per class) and comes from the
+# dev split, so they should catch a broken or wrong model, not normal noise.
 # These are not read by any DVC stage, so editing them never reruns the pipeline.
 gate:
-  max_eer: null  # equal error rate must be at or below this
-  min_recall_spoof: null  # share of spoof clips caught must be at or above this
-  min_recall_bonafide: null  # share of real voices accepted must be at or above this
+  max_eer: 0.05  # equal error rate must be at or below this
+  min_recall_spoof: 0.95  # share of spoof clips caught must be at or above this
+  min_recall_bonafide: 0.92  # share of real voices accepted must be at or above this
 
 mlflow:
   experiment_name: voxtrace-spoof-detection

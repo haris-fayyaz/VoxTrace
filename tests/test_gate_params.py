@@ -16,6 +16,11 @@ def test_params_files_have_a_gate_section(name: str) -> None:
     assert isinstance(gate, GateParams)
 
 
+def test_the_real_params_file_has_every_gate_limit_set() -> None:
+    """CI runs the gate with this file. An unset limit would make every CI run fail."""
+    assert load_params(PROJECT_ROOT / "params.yaml").gate.is_set
+
+
 def test_gate_is_not_set_until_every_limit_has_a_value() -> None:
     assert not GateParams(None, None, None).is_set
     assert not GateParams(0.1, None, 0.9).is_set
