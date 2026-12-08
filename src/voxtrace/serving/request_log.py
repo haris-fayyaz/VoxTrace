@@ -1,5 +1,6 @@
 """Persistent log of prediction requests. It feeds the statistics, the drift check and metrics."""
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, cast
 
@@ -7,7 +8,7 @@ import numpy as np
 from sqlalchemy import delete, func, select
 from sqlalchemy.engine import CursorResult
 
-from voxtrace.serving.database import Database, RequestRecord
+from voxtrace.serving.database import Database, DriftSample, RequestRecord
 from voxtrace.serving.stats import StatsSnapshot
 
 MAX_LATENCY_SAMPLES = 10_000  # the percentiles use at most this many of the newest requests
@@ -30,9 +31,18 @@ class RequestLog:
         mean_spoof_score: float,
         duration_seconds: float,
         window_scores: list[float],
+        feature_summary: Sequence[float] | None = None,
     ) -> None:
-        """Log a request that returned a prediction."""
+        """Log a request that returned a prediction, and its drift summary when there is one."""
         with self._database.session() as session:
+            if feature_summary is not None:
+                session.add(
+                    DriftSample(
+                        created_at=now,
+                        mean_spoof_score=mean_spoof_score,
+                        features=[float(value) for value in feature_summary],
+                    )
+                )
             session.add(
                 RequestRecord(
                     created_at=now,
@@ -89,9 +99,22 @@ class RequestLog:
             since=earliest if earliest is not None else now,
         )
 
-    def purge_older_than(self, cutoff: datetime) -> int:
-        """Delete log rows older than ``cutoff``. Returns how many were removed."""
+    def drift_window(self, window: timedelta, now: datetime) -> tuple[np.ndarray, np.ndarray]:
+        """Feature rows (n, n_features) and mean scores (n,) of the last ``window`` of requests."""
         with self._database.session() as session:
+            rows = session.execute(
+                select(DriftSample.features, DriftSample.mean_spoof_score).where(
+                    DriftSample.created_at >= now - window
+                )
+            ).all()
+        features = np.array([row[0] for row in rows], dtype=float)
+        scores = np.array([row[1] for row in rows], dtype=float)
+        return features, scores
+
+    def purge_older_than(self, cutoff: datetime) -> int:
+        """Delete log and drift rows older than ``cutoff``. Returns how many log rows went."""
+        with self._database.session() as session:
+            session.execute(delete(DriftSample).where(DriftSample.created_at < cutoff))
             result = cast(
                 "CursorResult[Any]",
                 session.execute(delete(RequestRecord).where(RequestRecord.created_at < cutoff)),

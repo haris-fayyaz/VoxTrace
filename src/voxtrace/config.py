@@ -125,6 +125,28 @@ class GateParams:
 
 
 @dataclass(frozen=True)
+class DriftParams:
+    """Limits of the drift check on live traffic."""
+
+    window_hours: int  # the check looks at requests of this many recent hours
+    min_samples: int  # below this many requests the check reports "insufficient_data"
+    psi_moderate: float  # PSI at or above this is a moderate shift (reported only)
+    psi_significant: float  # PSI at or above this on any feature counts as drift
+    ks_p_value: float  # a score KS test p-value below this counts as drift
+
+    def __post_init__(self) -> None:
+        """Reject values that cannot work, for example a window of zero hours."""
+        if self.window_hours < 1:
+            raise ValueError(f"drift.window_hours must be at least 1, got {self.window_hours}.")
+        if self.min_samples < 2:
+            raise ValueError(f"drift.min_samples must be at least 2, got {self.min_samples}.")
+        if not 0.0 < self.psi_moderate <= self.psi_significant:
+            raise ValueError("drift limits must satisfy 0 < psi_moderate <= psi_significant.")
+        if not 0.0 < self.ks_p_value < 1.0:
+            raise ValueError(f"drift.ks_p_value must be between 0 and 1, got {self.ks_p_value}.")
+
+
+@dataclass(frozen=True)
 class MlflowParams:
     """Experiment tracking and model registry names."""
 
@@ -145,6 +167,7 @@ class Params:
     random_forest: RandomForestParams
     cnn: CnnParams
     gate: GateParams
+    drift: DriftParams
     mlflow: MlflowParams
 
 
@@ -172,6 +195,7 @@ def load_params(path: Path | None = None) -> Params:
         random_forest=_build(RandomForestParams, raw["random_forest"]),
         cnn=_build(CnnParams, raw["cnn"]),
         gate=_build(GateParams, raw["gate"]),
+        drift=_build(DriftParams, raw["drift"]),
         mlflow=_build(MlflowParams, raw["mlflow"]),
     )
 

@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from voxtrace.monitoring.drift import DriftResult
 from voxtrace.serving.history import HistoryEntry
 from voxtrace.serving.labels import Prediction, to_api_label
 from voxtrace.serving.predictor import AnalysisResult
@@ -189,10 +190,18 @@ class DriftPoint(BaseModel):
     score: float
 
 
-class DriftResponse(BaseModel):
-    """Drift status and the retraining loop. Not computed yet in this phase."""
+class FeaturePsi(BaseModel):
+    """PSI of one input feature against the training reference."""
 
-    status: Literal["stable", "drift_detected", "not_available"]
+    name: str
+    psi: float
+    level: Literal["ok", "moderate", "significant"]
+
+
+class DriftResponse(BaseModel):
+    """Drift status of the live traffic and the retraining loop."""
+
+    status: Literal["stable", "drift_detected", "insufficient_data", "not_available"]
     threshold: float
     reference_samples: int
     incoming_samples: int
@@ -202,6 +211,38 @@ class DriftResponse(BaseModel):
     history: list[DriftPoint]
     champion_vs_challenger: ChampionChallenger | None = None
     model_history: list[ModelEvent] | None = None
+    max_psi: float | None = None
+    score_ks_p_value: float | None = None
+    min_samples: int | None = None
+    features: list[FeaturePsi] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def from_result(
+        cls,
+        result: DriftResult,
+        *,
+        reference_samples: int,
+        psi_limit: float,
+        model_version: str,
+        now: datetime,
+    ) -> "DriftResponse":
+        """Build the response from a drift check. ``history`` stays empty for now."""
+        return cls(
+            status=result.status,
+            threshold=psi_limit,
+            reference_samples=reference_samples,
+            incoming_samples=result.samples,
+            last_checked=now,
+            retraining="idle",
+            model_version=model_version,
+            history=[],
+            max_psi=result.max_psi,
+            score_ks_p_value=result.ks_p_value,
+            min_samples=result.min_samples,
+            features=[FeaturePsi(name=f.name, psi=f.psi, level=f.level) for f in result.features],
+            reasons=list(result.reasons),
+        )
 
     @classmethod
     def not_available(cls, model_version: str) -> "DriftResponse":

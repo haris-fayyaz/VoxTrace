@@ -65,7 +65,7 @@ export interface ModelEvent {
 }
 /** Response of GET /api/drift. When status is "not_available" the counts are 0 and the optional objects are null. */
 export interface DriftStatus {
-  status: 'stable' | 'drift_detected' | 'not_available';
+  status: 'stable' | 'drift_detected' | 'insufficient_data' | 'not_available';
   threshold: number;
   reference_samples: number;
   incoming_samples: number;
@@ -75,5 +75,9 @@ export interface DriftStatus {
   history: DriftPoint[];
   champion_vs_challenger?: ChampionChallenger | null;
   model_history?: ModelEvent[] | null;
+  max_psi?: number | null;
+  score_ks_p_value?: number | null;
+  min_samples?: number | null;
+  reasons?: string[];
 }
 export interface Demo<T> { data: T; isDemo: boolean }

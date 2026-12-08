@@ -10,6 +10,9 @@ from prometheus_client import (
     generate_latest,
 )
 
+from voxtrace.monitoring.drift import DriftResult
+
+NAN = float("nan")
 CLIENT_ERROR_FROM = 400
 SERVER_ERROR_FROM = 500
 LATENCY_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0)
@@ -59,6 +62,39 @@ class ServingMetrics:
             ["model_family", "model_version"],
             registry=self.registry,
         ).labels(model_family, model_version).set(1)
+
+        self._drift_psi = Gauge(
+            "voxtrace_drift_max_psi",
+            "Highest PSI of any input feature in the drift window. NaN until enough requests.",
+            registry=self.registry,
+        )
+        self._drift_ks = Gauge(
+            "voxtrace_drift_score_ks_p_value",
+            "KS test p-value of the live spoof scores against the dev scores. NaN until enough.",
+            registry=self.registry,
+        )
+        self._drift_flag = Gauge(
+            "voxtrace_drift_detected",
+            "1 when drift is detected, 0 when stable. NaN until enough requests.",
+            registry=self.registry,
+        )
+        self._drift_samples = Gauge(
+            "voxtrace_drift_window_samples",
+            "Requests inside the drift window.",
+            registry=self.registry,
+        )
+        for gauge in (self._drift_psi, self._drift_ks, self._drift_flag):
+            gauge.set(NAN)
+
+    def observe_drift(self, result: DriftResult | None) -> None:
+        """Publish the latest drift check. ``None`` or too little data gives NaN, not zero."""
+        if result is None:
+            return
+        self._drift_samples.set(result.samples)
+        enough = result.status != "insufficient_data"
+        self._drift_psi.set(result.max_psi if result.max_psi is not None else NAN)
+        self._drift_ks.set(result.ks_p_value if result.ks_p_value is not None else NAN)
+        self._drift_flag.set((1.0 if result.status == "drift_detected" else 0.0) if enough else NAN)
 
     def observe_success(
         self, *, latency_seconds: float, prediction: str, mean_score: float, duration_seconds: float

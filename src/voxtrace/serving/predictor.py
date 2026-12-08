@@ -6,13 +6,14 @@ which was chosen on 4 s dev clips, so the scale of the score stays the same. The
 scores are returned too, so a user can see which part of the recording sounded suspicious.
 """
 
+import logging
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
 from voxtrace.config import Params
-from voxtrace.constants import ModelFamily
+from voxtrace.constants import FeatureSet, ModelFamily
 from voxtrace.inference import (
     BONAFIDE_VERDICT,
     SPOOF_VERDICT,
@@ -21,9 +22,12 @@ from voxtrace.inference import (
     load_champion,
 )
 from voxtrace.models.scoring import score_spoof
+from voxtrace.monitoring.drift import summarize_log_mel
 from voxtrace.serving.confidence import margin_confidence
 from voxtrace.serving.settings import ServingSettings
 from voxtrace.serving.windowing import split_into_windows
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -49,6 +53,9 @@ class AnalysisResult:
     analysed_seconds: float
     truncated: bool
     windows: list[WindowResult]
+    # Drift features of the recording (see monitoring.drift.FEATURE_NAMES). None when the
+    # model does not use log-mel spectrograms, because the drift reference is built from them.
+    feature_summary: tuple[float, ...] | None = None
 
 
 class ChampionPredictor:
@@ -96,6 +103,16 @@ class ChampionPredictor:
             return threshold - 1.0, threshold + 1.0
         return 0.0, 1.0
 
+    def _feature_summary(self, features: np.ndarray) -> tuple[float, ...] | None:
+        """Mean of the per-window log-mel summaries. Monitoring must never fail a request."""
+        if self.champion.feature_set is FeatureSet.MFCC_STATS:
+            return None
+        try:
+            return tuple(float(value) for value in summarize_log_mel(features).mean(axis=0))
+        except Exception:
+            logger.exception("Could not summarise the recording for drift monitoring.")
+            return None
+
     def analyze(self, waveform: np.ndarray) -> AnalysisResult:
         """Score every window of a 16 kHz mono waveform and combine the scores."""
         sample_rate = self.params.audio.sample_rate_hz
@@ -135,4 +152,5 @@ class ChampionPredictor:
             analysed_seconds=analysed.size / sample_rate,
             truncated=truncated,
             windows=window_results,
+            feature_summary=self._feature_summary(features),
         )

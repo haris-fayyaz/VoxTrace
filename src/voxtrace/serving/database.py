@@ -94,6 +94,18 @@ class RequestRecord(Base):
     window_scores: Mapped[list[float] | None] = mapped_column(JSON, nullable=True)
 
 
+class DriftSample(Base):
+    """Summary of one analysed recording for the drift check. No audio, no visitor id."""
+
+    __tablename__ = "drift_samples"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
+    mean_spoof_score: Mapped[float] = mapped_column(Float)
+    # One value per entry of monitoring.drift.FEATURE_NAMES, in that order.
+    features: Mapped[list[float]] = mapped_column(JSON)
+
+
 class Database:
     """Engine and sessions for the service. Creates the tables when it is built."""
 

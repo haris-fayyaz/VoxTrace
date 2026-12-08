@@ -16,7 +16,7 @@ from voxtrace.constants import FeatureSet, ModelFamily
 from voxtrace.inference import ChampionModel
 from voxtrace.serving.api import create_app
 from voxtrace.serving.audio_store import LocalAudioStore
-from voxtrace.serving.database import Database, HistoryRecord, RequestRecord
+from voxtrace.serving.database import Database, DriftSample, HistoryRecord, RequestRecord
 from voxtrace.serving.predictor import AnalysisResult, ChampionPredictor, WindowResult
 from voxtrace.serving.settings import ServingSettings
 
@@ -65,6 +65,7 @@ def database() -> Iterator[Database]:
     with db.session() as session:
         session.execute(delete(HistoryRecord))
         session.execute(delete(RequestRecord))
+        session.execute(delete(DriftSample))
     yield db
     db.dispose()
 

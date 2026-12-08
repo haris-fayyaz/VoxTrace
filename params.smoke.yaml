@@ -51,6 +51,20 @@ gate:
   min_recall_spoof: null  # share of spoof clips caught must be at or above this
   min_recall_bonafide: null  # share of real voices accepted must be at or above this
 
+# Drift check on live traffic. The last window_hours of requests are compared with the
+# statistics saved in reports/drift_reference.json. PSI 0.1 is a moderate shift and 0.2 is a
+# significant one. The score check is a KS test against the dev-set scores.
+# min_samples keeps a handful of uploads from raising false alarms. PSI is noisy on few samples:
+# in a simulation with no real drift, 50 requests raised a false alarm in about 1 check in 3,
+# 100 requests in about 1 in 40, 200 requests in about 1 in 100.
+# These are not read by any DVC stage, so editing them never reruns the pipeline.
+drift:
+  window_hours: 24
+  min_samples: 100
+  psi_moderate: 0.1
+  psi_significant: 0.2
+  ks_p_value: 0.01
+
 mlflow:
   experiment_name: voxtrace-spoof-detection
   registered_model_name: voxtrace-spoof-detector

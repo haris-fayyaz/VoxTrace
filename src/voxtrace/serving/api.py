@@ -27,6 +27,7 @@ from fastapi.responses import FileResponse
 from voxtrace import __version__
 from voxtrace.config import load_params
 from voxtrace.logging_utils import configure_logging
+from voxtrace.monitoring.drift import DriftReference
 from voxtrace.serving.audio_io import AudioDecodeError, decode_audio
 from voxtrace.serving.audio_store import AudioStore, LocalAudioStore, content_type_for
 from voxtrace.serving.bundle import load_bundle
@@ -37,6 +38,11 @@ from voxtrace.serving.catalog import (
     build_performance,
 )
 from voxtrace.serving.database import Database
+from voxtrace.serving.drift_monitor import (
+    DRIFT_REFERENCE_FILE,
+    DriftMonitor,
+    load_reference_or_none,
+)
 from voxtrace.serving.frontend import mount_frontend
 from voxtrace.serving.history import HistoryStore
 from voxtrace.serving.history_service import HistoryService, build_audio_store
@@ -93,6 +99,7 @@ def create_app(
     run_links: RunLinks | None = None,
     database: Database | None = None,
     audio_store: AudioStore | None = None,
+    drift_reference: DriftReference | None = None,
 ) -> FastAPI:
     """Build the FastAPI app around an already loaded predictor."""
     database = database or Database(settings.database_url)
@@ -105,6 +112,11 @@ def create_app(
     request_log = RequestLog(database)
     metrics = ServingMetrics(
         predictor.champion.model_family.value, predictor.champion.model_version
+    )
+    drift_monitor = DriftMonitor(
+        drift_reference or load_reference_or_none(settings.reports_dir / DRIFT_REFERENCE_FILE),
+        request_log,
+        predictor.params.drift,
     )
 
     def purge() -> None:
@@ -161,6 +173,10 @@ def create_app(
     @app.get("/metrics", include_in_schema=False)
     def prometheus_metrics() -> Response:
         """Metrics in the Prometheus text format."""
+        _log_failure(
+            "the drift metrics",
+            lambda: metrics.observe_drift(drift_monitor.check(datetime.now(UTC))),
+        )
         body, content_type = metrics.render()
         return Response(body, media_type=content_type)
 
@@ -226,6 +242,7 @@ def create_app(
                 mean_spoof_score=analysis.mean_spoof_score,
                 duration_seconds=analysis.analysed_seconds,
                 window_scores=[window.spoof_score for window in analysis.windows],
+                feature_summary=analysis.feature_summary,
             ),
         )
         if visitor_id is not None:
@@ -303,8 +320,19 @@ def create_app(
 
     @app.get("/api/drift", response_model=DriftResponse)
     def drift() -> DriftResponse:
-        """Drift status. Drift monitoring is added in a later phase."""
-        return DriftResponse.not_available(model_version)
+        """Drift of the last day of requests against the training reference."""
+        now = datetime.now(UTC)
+        result = drift_monitor.check(now)
+        if result is None or drift_monitor.reference is None:
+            return DriftResponse.not_available(model_version)
+        metrics.observe_drift(result)
+        return DriftResponse.from_result(
+            result,
+            reference_samples=drift_monitor.reference.n_samples,
+            psi_limit=predictor.params.drift.psi_significant,
+            model_version=model_version,
+            now=now,
+        )
 
     if not mount_frontend(app, settings.frontend_dir):
 
