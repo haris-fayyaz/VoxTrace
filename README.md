@@ -93,7 +93,14 @@ set VOXTRACE_ASVSPOOF_ROOT=mock_asvspoof/LA
 set VOXTRACE_PARAMS_FILE=params.smoke.yaml
 python -m voxtrace.data.manifest
 python -m voxtrace.data.sampling
-python -m voxtrace.data.validation
+python -m voxtrace.data.validation## Monitoring and retraining
+
+- **Drift:** the API logs a summary of each recording. `/api/drift` compares the last 24 hours with the training reference (PSI per feature, KS test on scores). Grafana gets the same values from `/metrics`.
+- **Retrain on drift:** `python -m voxtrace.retraining --api-url <url>` retrains only when the status is `drift_detected`. It runs `dvc repro augment train_challenger`, then `python -m voxtrace.promotion`.
+- **Augmentation:** the challenger trains on noise, reverb, telephone band-limiting and codec-compressed copies of the training clips. Labels do not change.
+- **Promotion:** the challenger gets the `champion` alias only if it passes the evaluation gate (`scripts/eval_gate.py`) and has a lower EER than the champion on the held-out microphone set.
+- **Rollback:** `python -m voxtrace.promotion --rollback <version>` moves the alias back to an earlier version.
+- **Limitation:** the held-out set is made with the same augmentation recipe as the training data. It measures how well the model handles that recipe, not real microphones. Real recordings should replace it before the model is trusted in production.
 python -m voxtrace.features.extraction
 python -m voxtrace.training.train_classical --model svm
 python -m voxtrace.training.train_classical --model random_forest
@@ -108,3 +115,14 @@ CMD and `$env:NAME="value"` in PowerShell. On macOS or Linux use `export`.
 
 [ASVspoof 2019 Logical Access](https://datashare.ed.ac.uk/handle/10283/3336). Raw audio is not
 stored in this repository. The balanced subset and extracted features are versioned with DVC.
+
+
+
+## Monitoring and retraining
+
+- **Drift:** the API logs a summary of each recording. `/api/drift` compares the last 24 hours with the training reference (PSI per feature, KS test on scores). Grafana gets the same values from `/metrics`.
+- **Retrain on drift:** `python -m voxtrace.retraining --api-url <url>` retrains only when the status is `drift_detected`. It runs `dvc repro augment train_challenger`, then `python -m voxtrace.promotion`.
+- **Augmentation:** the challenger trains on noise, reverb, telephone band-limiting and codec-compressed copies of the training clips. Labels do not change.
+- **Promotion:** the challenger gets the `champion` alias only if it passes the evaluation gate (`scripts/eval_gate.py`) and has a lower EER than the champion on the held-out microphone set.
+- **Rollback:** `python -m voxtrace.promotion --rollback <version>` moves the alias back to an earlier version.
+- **Limitation:** the held-out set is made with the same augmentation recipe as the training data. It measures how well the model handles that recipe, not real microphones. Real recordings should replace it before the model is trusted in production.

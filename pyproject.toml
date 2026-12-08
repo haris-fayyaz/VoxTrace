@@ -74,5 +74,6 @@ module = [
     "boto3.*",
     "botocore.*",
     "moto.*",
+    "scipy.*",
 ]
 ignore_missing_imports = true

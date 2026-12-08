@@ -28,21 +28,27 @@ def make_run_name(model_family: ModelFamily, feature_set: FeatureSet) -> str:
 
 @contextmanager
 def training_run(
-    model_family: ModelFamily, feature_set: FeatureSet, description: str
+    model_family: ModelFamily,
+    feature_set: FeatureSet,
+    description: str,
+    extra_tags: dict[str, str] | None = None,
 ) -> Iterator[Any]:
-    """Start a tagged and described MLflow run for one model."""
+    """Start a tagged and described MLflow run for one model.
+
+    ``extra_tags`` adds tags such as ``role=challenger``. The champion's tags do not change.
+    """
     with mlflow.start_run(
         run_name=make_run_name(model_family, feature_set), description=description
     ) as run:
-        mlflow.set_tags(
-            {
-                "model_family": model_family.value,
-                "feature_set": feature_set.value,
-                "task": TASK_NAME,
-                "dataset": DATASET_NAME,
-                "pipeline_stage": "training",
-            }
-        )
+        tags = {
+            "model_family": model_family.value,
+            "feature_set": feature_set.value,
+            "task": TASK_NAME,
+            "dataset": DATASET_NAME,
+            "pipeline_stage": "training",
+        }
+        tags.update(extra_tags or {})
+        mlflow.set_tags(tags)
         yield run
 
 

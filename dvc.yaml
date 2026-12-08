@@ -119,3 +119,44 @@ stages:
     metrics:
       - reports/champion.json:
           cache: false
+
+
+  augment:
+    cmd: python -m voxtrace.augmentation
+    deps:
+      - src/voxtrace/augmentation.py
+      - src/voxtrace/features/audio.py
+      - src/voxtrace/features/store.py
+      - data/raw/subset
+      - data/processed/manifest_subset.parquet
+      - data/features
+    params:
+      - seed
+      - audio
+      - features
+    outs:
+      - data/features_aug
+      - data/features_mic
+
+  train_challenger:
+    cmd: python -m voxtrace.training.train_cnn --train-features-dir data/features_aug --report-dir reports/challengers --role challenger
+    deps:
+      - src/voxtrace/models/cnn.py
+      - src/voxtrace/models/scoring.py
+      - src/voxtrace/training/common.py
+      - src/voxtrace/training/reports.py
+      - src/voxtrace/training/train_cnn.py
+      - src/voxtrace/evaluation/metrics.py
+      - src/voxtrace/evaluation/mlflow_logging.py
+      - src/voxtrace/evaluation/plots.py
+      - src/voxtrace/tracking.py
+      - data/features
+      - data/features_aug
+      - data/processed/manifest_subset.parquet
+    params:
+      - seed
+      - cnn
+      - mlflow
+    metrics:
+      - reports/challengers/cnn.json:
+          cache: false

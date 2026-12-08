@@ -28,6 +28,9 @@ class ProjectPaths:
     validation_report: Path = Path("reports/data_validation.json")
     training_reports_dir: Path = Path("reports/training")
     champion_report: Path = Path("reports/champion.json")
+    augmented_features_dir: Path = Path("data/features_aug")
+    mic_features_dir: Path = Path("data/features_mic")
+    challenger_reports_dir: Path = Path("reports/challengers")
 
 
 PATHS = ProjectPaths()

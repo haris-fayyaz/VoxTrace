@@ -13,6 +13,7 @@ import logging
 
 import mlflow
 from mlflow import MlflowClient
+from mlflow.exceptions import MlflowException
 
 from voxtrace.config import PATHS, load_params
 from voxtrace.constants import MODEL_ARTIFACT_PATH
@@ -50,6 +51,15 @@ def describe_model_version(champion: TrainingReport, test_metrics: dict[str, flo
     )
 
 
+def _alias_exists(client: MlflowClient, name: str, alias: str) -> bool:
+    """Whether the alias already points at a version."""
+    try:
+        client.get_model_version_by_alias(name, alias)
+    except MlflowException:
+        return False
+    return True
+
+
 def main() -> None:
     """Select the champion, evaluate it on the test split, and register it."""
     configure_logging()
@@ -74,7 +84,10 @@ def main() -> None:
     name = params.mlflow.registered_model_name
     version = mlflow.register_model(f"runs:/{champion.run_id}/{MODEL_ARTIFACT_PATH}", name)
     client = MlflowClient()
-    client.set_registered_model_alias(name, params.mlflow.champion_alias, version.version)
+    if not _alias_exists(client, name, params.mlflow.champion_alias):
+        # Only the first registration sets the alias. Later moves go through voxtrace.promotion,
+        # so rerunning this stage cannot undo a promotion.
+        client.set_registered_model_alias(name, params.mlflow.champion_alias, version.version)
     client.update_model_version(
         name, version.version, description=describe_model_version(champion, test_metrics)
     )

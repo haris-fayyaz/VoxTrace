@@ -3,6 +3,7 @@
 import random
 import warnings
 from dataclasses import dataclass
+from pathlib import Path
 
 import mlflow
 import numpy as np
@@ -41,21 +42,30 @@ class TrainingData:
     dev: SplitData
 
 
-def _load_split(split: str, feature_set: FeatureSet, subset: pd.DataFrame) -> SplitData:
-    features, labels = load_split_features(PATHS.features_dir, split, feature_set)
+def _load_split(
+    split: str, feature_set: FeatureSet, subset: pd.DataFrame, features_dir: Path
+) -> SplitData:
+    features, labels = load_split_features(features_dir, split, feature_set)
+    features, labels = load_split_features(features_dir, split, feature_set)
     clips = subset[subset["split"] == split].reset_index(drop=True)
     if len(clips) != len(labels):
         raise ValueError(f"Manifest and features disagree on the size of split '{split}'.")
     return SplitData(name=split, features=features, labels=labels, clips=clips)
 
 
-def load_training_data(feature_set: FeatureSet) -> TrainingData:
-    """Load the train and dev splits. The eval split is only used after model selection."""
+def load_training_data(
+    feature_set: FeatureSet, train_features_dir: Path | None = None
+) -> TrainingData:
+    """Load the train and dev splits. The eval split is only used after model selection.
+
+    ``train_features_dir`` lets the challenger train on augmented clips. Dev always comes
+    from the original features, so the comparison stays fair.
+    """
     subset = pd.read_parquet(PATHS.subset_manifest)
     return TrainingData(
         feature_set=feature_set,
-        train=_load_split("train", feature_set, subset),
-        dev=_load_split("dev", feature_set, subset),
+        train=_load_split("train", feature_set, subset, train_features_dir or PATHS.features_dir),
+        dev=_load_split("dev", feature_set, subset, PATHS.features_dir),
     )
 
 
