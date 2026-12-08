@@ -11,3 +11,6 @@ mlflow.db
 *.egg-info/
 mock_asvspoof/
 data/
+# Local outputs of the evaluation gate
+/model/
+/reports/gate.json
